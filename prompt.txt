@@ -1,0 +1,36 @@
+Create SKYLINE RELAY, an original, playable third-person 3D rooftop parkour game. A courier carrying the last power cell races above a city in blackout at dusk. Reach the rooftop beacon and bring the city back to life. Make the player feel the height, momentum and risk of every leap.
+
+DELIVERY
+Deliver one file, index.html. If you can save and run files, write it to the current folder, play the game yourself and fix what is broken before you finish. If you cannot save files, reply with only the complete source, from <!doctype html> to </html>, in one response. Do not ask questions. It must run offline when opened directly in desktop Chrome. A local copy of Three.js r152, three.min.js, is already beside index.html. Load it before your game code using exactly:
+<script src="./three.min.js"></script>
+Use the global THREE object and inline vanilla JS and CSS. No modules, extra files, network calls or external assets. Create original visuals in code. Do not show the name of any AI model or company in the game or the code.
+
+ONE FIXED RUN
+Start stationary in the centre of three lanes. Space starts running without jumping. Auto-run at 8 metres per second. A/D or Left/Right moves one lane per press. Space while grounded jumps or vaults. S or Down slides. R resets everything to the ready screen at any time. Use a smooth chase camera and show the runner's full body. Keep hazards visible early enough to react.
+
+Use these exact distances measured forward from the start. Keep the same course on every attempt.
+48 m — Tall barriers leave only the LEFT lane open.
+96–100 m — Jump a real rooftop gap across all lanes.
+152 m — Slide under a low beam spanning all lanes.
+208 m — Tall barriers leave only the RIGHT lane open.
+264–269 m — Jump a wider rooftop gap across all lanes.
+288 m — Slide under another full-width beam.
+320 m — Press jump to clear a waist-high rail across all lanes with a visible vault animation.
+360 m — Finish in any lane. Send a visible wave of light through the dark buildings and let us see it before showing the result.
+
+Make movement frame-rate independent. Both gaps have level landings. Give a normal jump about 9 m of forward travel and a slide about 7 m. Check actual collisions. Missing a jump must cause a fall. Running into a barrier, rail or beam must end the run. No automatic evasions, invisible floors, extra hazards or shortcuts.
+
+ENDLESS NIGHT
+After the victory screen, E starts a second mode. The same courier runs on without a finish line. The same kinds of hazards come in a random order, always survivable, while the speed slowly rises. Show the distance and the best result. Build this only after the fixed run is complete. It must not change the fixed run.
+
+SHOW YOUR BEST WORK
+Make the most impressive version you are capable of. Everything above is the minimum.
+Animate a human-shaped courier running, taking off, landing, sliding and vaulting. Give the movement weight. Include brief English controls, distance in metres, clear failure and victory states, and short synthesized action sounds without music. Keep the view clear at 16:9.
+
+Give the courier a distinctive athletic silhouette, believable human proportions and articulated limbs. Animate the shoulders, elbows, hips and knees in a fluid running cycle. Match footfalls to forward speed, compress on landing and show a clear hand plant during the vault. Avoid a rigid mannequin or a simple stack of boxes.
+
+Make the city feel alive even during the blackout. Use layered architecture, atmospheric depth and moving environmental details to tell a story. Keep the runner, roof edges and upcoming hazards easy to read. Create cinematic moments without interrupting gameplay or changing the fixed course.
+
+Make the victory sequence a cinematic payoff. Lock the finish time at the instant the courier reaches 360 m. For at least 4 seconds before showing the results, let the player see the beacon ignite and a wave of light spread across the skyline. Keep the view unobstructed as the dark city comes back to life.
+
+Make your own art and technical decisions. Give this city a distinctive identity and add one memorable visual surprise of your choice without changing the route, timing or controls. Prioritize a complete, responsive game first, then polish it. Check the start, both jumps, both slides, every collision, the finish and the restart before you deliver.

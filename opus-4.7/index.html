@@ -1,0 +1,1768 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Skyline Relay</title>
+<style>
+  html,body{margin:0;padding:0;background:#000;overflow:hidden;font-family:"Segoe UI",system-ui,sans-serif;color:#dfeaff;-webkit-user-select:none;user-select:none;}
+  #stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000;}
+  #frame{position:relative;background:#000;box-shadow:0 0 50px #000 inset;}
+  canvas{display:block;}
+  .panel{position:absolute;left:0;right:0;top:0;bottom:0;pointer-events:none;color:#eaf4ff;text-shadow:0 2px 12px #000, 0 0 2px #000;}
+  #hud{display:flex;flex-direction:column;justify-content:space-between;padding:22px 32px;box-sizing:border-box;font-size:15px;letter-spacing:0.5px;}
+  #hud .top{display:flex;justify-content:space-between;align-items:flex-start;}
+  #hud .bot{display:flex;justify-content:space-between;align-items:flex-end;opacity:.85;font-size:13px;}
+  #dist{font-size:38px;font-weight:300;letter-spacing:4px;color:#e6f7ff;text-shadow:0 0 18px #4aa0ff,0 2px 10px #000;}
+  #dist small{font-size:14px;letter-spacing:2px;color:#9ec8ff;margin-left:6px;}
+  #title{font-size:17px;font-weight:600;letter-spacing:6px;color:#a8c7ff;}
+  #sub{font-size:11px;letter-spacing:4px;color:#6f8ebf;}
+  #ctrl{font-size:12px;letter-spacing:2px;color:#9fb8e0;line-height:1.7;}
+  #best{font-size:12px;letter-spacing:2px;color:#9fb8e0;text-align:right;line-height:1.7;}
+  .overlay{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,rgba(0,8,20,.0) 0%,rgba(0,4,10,.75) 70%);pointer-events:auto;}
+  .overlay.on{display:flex;}
+  .bigword{font-size:76px;font-weight:200;letter-spacing:12px;color:#eaf5ff;text-shadow:0 0 32px #2d7bff,0 2px 24px #000;margin:0;}
+  .subword{font-size:14px;letter-spacing:8px;color:#8eb6ec;margin-top:8px;}
+  .msg{font-size:15px;letter-spacing:2px;color:#b9d3f0;margin-top:30px;max-width:620px;text-align:center;line-height:1.7;}
+  .key{display:inline-block;padding:3px 10px;margin:0 3px;border:1px solid #6b8ab8;border-radius:4px;color:#dceaff;font-size:12px;letter-spacing:2px;}
+  .big{font-size:48px;font-weight:200;letter-spacing:8px;}
+  #reslist{margin-top:20px;font-size:14px;letter-spacing:2px;line-height:2;color:#cde0ff;}
+  #reslist b{color:#fff;font-weight:500;}
+  .pulse{animation:pulse 1.6s ease-in-out infinite;}
+  @keyframes pulse{0%,100%{opacity:.65}50%{opacity:1}}
+  #letterbox{position:absolute;left:0;right:0;top:0;bottom:0;pointer-events:none;}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="frame">
+    <canvas id="c"></canvas>
+    <div id="hud" class="panel">
+      <div class="top">
+        <div>
+          <div id="title">SKYLINE RELAY</div>
+          <div id="sub">COURIER · LAST POWER CELL</div>
+        </div>
+        <div id="dist">0<small>M</small></div>
+      </div>
+      <div class="bot">
+        <div id="ctrl">
+          <span class="key">SPACE</span> start / jump / vault &nbsp;·&nbsp;
+          <span class="key">A</span><span class="key">D</span> lane &nbsp;·&nbsp;
+          <span class="key">S</span> slide &nbsp;·&nbsp;
+          <span class="key">R</span> reset
+        </div>
+        <div id="best">BEST ENDLESS · <span id="bestv">0 M</span></div>
+      </div>
+    </div>
+
+    <div id="ready" class="overlay on panel">
+      <div class="bigword">SKYLINE RELAY</div>
+      <div class="subword">THE CITY WENT DARK AT DUSK</div>
+      <div class="msg">
+        You carry the last power cell. Cross the rooftops and reach the beacon at 360 metres.<br><br>
+        <span class="key">SPACE</span> begin and jump &nbsp; <span class="key">A</span><span class="key">D</span> switch lane &nbsp; <span class="key">S</span> slide &nbsp; <span class="key">R</span> reset<br>
+        <span style="opacity:.7">Hazards are visible early. Jumps need real timing. Nothing will save you if you misread the roof.</span>
+      </div>
+      <div class="msg pulse" style="margin-top:24px;letter-spacing:6px;color:#eaf5ff;">PRESS SPACE</div>
+    </div>
+
+    <div id="victory" class="overlay panel">
+      <div class="bigword" style="color:#fff6d8;text-shadow:0 0 42px #ffcc5a,0 2px 20px #000;">CITY RESTORED</div>
+      <div class="subword" style="color:#f4d78a;">POWER CELL DELIVERED</div>
+      <div id="reslist">
+        TIME <b id="vtime">—</b> &nbsp;·&nbsp; DISTANCE <b>360 M</b>
+      </div>
+      <div class="msg">
+        <span class="key">E</span> ENDLESS NIGHT &nbsp; <span class="key">R</span> run the relay again
+      </div>
+    </div>
+
+    <div id="fail" class="overlay panel">
+      <div class="bigword" style="color:#ffb8b8;text-shadow:0 0 32px #ff2a4b,0 2px 20px #000;">RELAY LOST</div>
+      <div class="subword" id="failwhy">THE CITY STAYS DARK</div>
+      <div id="reslist">REACHED <b id="fdist">—</b></div>
+      <div class="msg">
+        <span class="key">R</span> try again
+      </div>
+    </div>
+
+    <div id="endless" class="overlay panel">
+      <div class="bigword" style="color:#c7e8ff;">ENDLESS NIGHT</div>
+      <div class="subword">KEEP RUNNING</div>
+      <div id="reslist">BEST <b id="ebest">0 M</b></div>
+      <div class="msg">
+        <span class="key">SPACE</span> begin &nbsp; <span class="key">R</span> back to the ready screen
+      </div>
+    </div>
+
+    <div id="letterbox"></div>
+  </div>
+</div>
+
+<script src="./three.min.js"></script>
+<script>
+"use strict";
+
+/* ================================================================
+   SKYLINE RELAY
+   original rooftop parkour · fixed course + endless night
+================================================================ */
+
+const CANVAS = document.getElementById('c');
+const FRAME  = document.getElementById('frame');
+const STAGE  = document.getElementById('stage');
+const el = id => document.getElementById(id);
+
+const UI = {
+  hud:     el('hud'),
+  dist:    el('dist'),
+  best:    el('bestv'),
+  ready:   el('ready'),
+  victory: el('victory'),
+  fail:    el('fail'),
+  endless: el('endless'),
+  vtime:   el('vtime'),
+  fdist:   el('fdist'),
+  failwhy: el('failwhy'),
+  ebest:   el('ebest'),
+};
+
+/* ---------- 16:9 letterboxed canvas ---------- */
+function resize(){
+  const W = window.innerWidth, H = window.innerHeight;
+  const ar = 16/9;
+  let w = W, h = w/ar;
+  if(h > H){ h = H; w = h*ar; }
+  FRAME.style.width = w+'px';
+  FRAME.style.height = h+'px';
+  CANVAS.width = Math.floor(w*Math.min(2, window.devicePixelRatio||1));
+  CANVAS.height = Math.floor(h*Math.min(2, window.devicePixelRatio||1));
+  CANVAS.style.width = w+'px';
+  CANVAS.style.height = h+'px';
+  if(renderer){
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio||1));
+    renderer.setSize(w, h, false);
+  }
+  if(camera){
+    camera.aspect = w/h;
+    camera.updateProjectionMatrix();
+  }
+}
+window.addEventListener('resize', resize);
+
+/* ---------- renderer / scene ---------- */
+const renderer = new THREE.WebGLRenderer({canvas: CANVAS, antialias: true, powerPreference:'high-performance'});
+renderer.outputEncoding  = THREE.sRGBEncoding;
+renderer.toneMapping     = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x05080e);
+scene.fog = new THREE.FogExp2(0x05080e, 0.0055);
+
+const camera = new THREE.PerspectiveCamera(58, 16/9, 0.1, 1200);
+
+/* ---------- lighting (blackout dusk) ---------- */
+const hemi = new THREE.HemisphereLight(0x3a4a7a, 0x060a14, 0.45);
+scene.add(hemi);
+
+const moon = new THREE.DirectionalLight(0x9fb8e0, 0.55);
+moon.position.set(-80, 140, -60);
+moon.castShadow = true;
+moon.shadow.mapSize.set(1024,1024);
+moon.shadow.camera.left   = -40;
+moon.shadow.camera.right  =  40;
+moon.shadow.camera.top    =  40;
+moon.shadow.camera.bottom = -40;
+moon.shadow.camera.near   = 10;
+moon.shadow.camera.far    = 260;
+moon.shadow.bias = -0.0008;
+scene.add(moon);
+
+// courier rim light
+const rim = new THREE.PointLight(0x7cd1ff, 0.9, 18, 2);
+rim.position.set(0, 3, -1);
+scene.add(rim);
+
+// cell glow carried by courier
+const cellLight = new THREE.PointLight(0x6cf0ff, 1.3, 9, 2);
+scene.add(cellLight);
+
+/* ---------- constants ---------- */
+const LANE_X = [-3.0, 0.0, 3.0];
+const ROOF_Y = 0.0;
+const SPEED  = 8.0;              // base auto-run m/s
+const GRAV   = 22.0;             // gravity for weighty arc
+// jump that covers ~9m forward at 8 m/s => airtime ~1.125s => v0 = g*t/2 ≈ 12.4 m/s, peak ~3.5m
+// we want ~9m forward with airtime ~1.125s (9/8). Pick v0 so t = 2*v0/g = 1.125 -> v0 = 12.375
+const JUMP_V0 = 12.375;
+// slide 7m over ~0.875s at 8 m/s
+const SLIDE_T = 7.0/SPEED;       // 0.875s
+
+/* ---------- WebAudio synth ---------- */
+let audio = null;
+function sfx(type){
+  try{
+    if(!audio) audio = new (window.AudioContext||window.webkitAudioContext)();
+    if(audio.state==='suspended') audio.resume();
+    const t0 = audio.currentTime;
+    const g = audio.createGain(); g.connect(audio.destination);
+    if(type==='jump'){
+      const o = audio.createOscillator();
+      o.type='triangle'; o.frequency.setValueAtTime(380,t0);
+      o.frequency.exponentialRampToValueAtTime(720,t0+0.16);
+      g.gain.setValueAtTime(0.0,t0); g.gain.linearRampToValueAtTime(0.25,t0+0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001,t0+0.28);
+      o.connect(g); o.start(t0); o.stop(t0+0.3);
+    } else if(type==='land'){
+      const n = audio.createBufferSource();
+      const buf = audio.createBuffer(1, audio.sampleRate*0.18, audio.sampleRate);
+      const d = buf.getChannelData(0);
+      for(let i=0;i<d.length;i++) d[i] = (Math.random()*2-1)*Math.pow(1-i/d.length,2);
+      n.buffer=buf;
+      const f = audio.createBiquadFilter(); f.type='lowpass'; f.frequency.value=320;
+      n.connect(f); f.connect(g);
+      g.gain.setValueAtTime(0.5,t0);
+      g.gain.exponentialRampToValueAtTime(0.0001,t0+0.18);
+      n.start(t0); n.stop(t0+0.2);
+    } else if(type==='slide'){
+      const n = audio.createBufferSource();
+      const buf = audio.createBuffer(1, audio.sampleRate*0.9, audio.sampleRate);
+      const d = buf.getChannelData(0);
+      for(let i=0;i<d.length;i++) d[i] = (Math.random()*2-1);
+      n.buffer=buf; n.loop=false;
+      const f = audio.createBiquadFilter(); f.type='bandpass'; f.frequency.value=900; f.Q.value=1.2;
+      n.connect(f); f.connect(g);
+      g.gain.setValueAtTime(0.0,t0); g.gain.linearRampToValueAtTime(0.18,t0+0.03);
+      g.gain.exponentialRampToValueAtTime(0.0001,t0+0.85);
+      n.start(t0); n.stop(t0+0.9);
+    } else if(type==='vault'){
+      const o = audio.createOscillator();
+      o.type='sawtooth'; o.frequency.setValueAtTime(220,t0);
+      o.frequency.exponentialRampToValueAtTime(90,t0+0.22);
+      const f = audio.createBiquadFilter(); f.type='lowpass'; f.frequency.value=800;
+      o.connect(f); f.connect(g);
+      g.gain.setValueAtTime(0.22,t0);
+      g.gain.exponentialRampToValueAtTime(0.0001,t0+0.26);
+      o.start(t0); o.stop(t0+0.3);
+    } else if(type==='step'){
+      const o = audio.createOscillator();
+      o.type='sine'; o.frequency.value=90;
+      g.gain.setValueAtTime(0.08,t0);
+      g.gain.exponentialRampToValueAtTime(0.0001,t0+0.07);
+      o.connect(g); o.start(t0); o.stop(t0+0.08);
+    } else if(type==='swoosh'){
+      const n = audio.createBufferSource();
+      const buf = audio.createBuffer(1, audio.sampleRate*0.2, audio.sampleRate);
+      const d = buf.getChannelData(0);
+      for(let i=0;i<d.length;i++) d[i] = (Math.random()*2-1)*(1-i/d.length);
+      n.buffer=buf;
+      const f = audio.createBiquadFilter(); f.type='highpass'; f.frequency.value=600;
+      n.connect(f); f.connect(g);
+      g.gain.setValueAtTime(0.14,t0);
+      g.gain.exponentialRampToValueAtTime(0.0001,t0+0.2);
+      n.start(t0); n.stop(t0+0.22);
+    } else if(type==='fail'){
+      const o = audio.createOscillator();
+      o.type='sawtooth'; o.frequency.setValueAtTime(220,t0);
+      o.frequency.exponentialRampToValueAtTime(40,t0+1.1);
+      g.gain.setValueAtTime(0.25,t0);
+      g.gain.exponentialRampToValueAtTime(0.0001,t0+1.2);
+      o.connect(g); o.start(t0); o.stop(t0+1.25);
+    } else if(type==='win'){
+      [523.25, 659.25, 783.99, 1046.5].forEach((f,i)=>{
+        const o = audio.createOscillator();
+        const gg = audio.createGain(); gg.connect(audio.destination);
+        o.type='triangle'; o.frequency.value=f;
+        const s = t0 + i*0.14;
+        gg.gain.setValueAtTime(0,s);
+        gg.gain.linearRampToValueAtTime(0.18, s+0.02);
+        gg.gain.exponentialRampToValueAtTime(0.0001, s+0.9);
+        o.connect(gg); o.start(s); o.stop(s+0.95);
+      });
+    } else if(type==='beacon'){
+      const o = audio.createOscillator();
+      o.type='sine'; o.frequency.setValueAtTime(110,t0);
+      o.frequency.exponentialRampToValueAtTime(880,t0+1.6);
+      g.gain.setValueAtTime(0.0,t0);
+      g.gain.linearRampToValueAtTime(0.25,t0+0.3);
+      g.gain.exponentialRampToValueAtTime(0.0001,t0+2.0);
+      o.connect(g); o.start(t0); o.stop(t0+2.1);
+    }
+  }catch(e){ /* audio optional */ }
+}
+
+/* ================================================================
+   COURIER RIG — articulated human
+================================================================ */
+const COURIER = {};
+function makeCourier(){
+  const root = new THREE.Group();
+
+  // shared materials
+  const suit  = new THREE.MeshStandardMaterial({color:0x1a2237, roughness:0.55, metalness:0.15});
+  const pants = new THREE.MeshStandardMaterial({color:0x0e131f, roughness:0.75, metalness:0.0});
+  const skin  = new THREE.MeshStandardMaterial({color:0xc69a7a, roughness:0.75});
+  const trim  = new THREE.MeshStandardMaterial({color:0x7cd1ff, emissive:0x2a5d85, emissiveIntensity:1.0, roughness:0.4, metalness:0.1});
+  const shoe  = new THREE.MeshStandardMaterial({color:0x111418, roughness:0.6});
+  const cellM = new THREE.MeshStandardMaterial({color:0x7bffff, emissive:0x3ae8ff, emissiveIntensity:2.2, roughness:0.2, metalness:0.4});
+
+  const pivot = new THREE.Group();          // whole body pivot (lean/pitch)
+  pivot.position.y = 0.0;
+  root.add(pivot);
+
+  // hips (origin at pelvis ~ 0.95m)
+  const hips = new THREE.Group();
+  hips.position.y = 0.95;
+  pivot.add(hips);
+
+  // pelvis block
+  const pelvis = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.22, 0.28), suit);
+  pelvis.position.y = 0.0; pelvis.castShadow = true;
+  hips.add(pelvis);
+
+  // spine/torso (bends at base of pelvis)
+  const spine = new THREE.Group();
+  spine.position.y = 0.11;
+  hips.add(spine);
+
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.52, 0.28), suit);
+  torso.position.y = 0.26; torso.castShadow = true;
+  spine.add(torso);
+  // chest trim
+  const chest = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.08, 0.30), trim);
+  chest.position.y = 0.42; spine.add(chest);
+
+  // shoulders + neck + head
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.065,0.1,10), skin);
+  neck.position.y = 0.58; spine.add(neck);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), skin);
+  head.position.y = 0.72; head.castShadow = true; spine.add(head);
+  // cap
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.125, 16, 10, 0, Math.PI*2, 0, Math.PI*0.55), suit);
+  cap.position.y = 0.76; spine.add(cap);
+  // visor
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.19,0.035,0.14), new THREE.MeshStandardMaterial({color:0x66e2ff, emissive:0x22c0ff, emissiveIntensity:0.9, roughness:0.2}));
+  visor.position.set(0,0.735,0.08); spine.add(visor);
+
+  // backpack w/ power cell
+  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.34,0.38,0.18), new THREE.MeshStandardMaterial({color:0x0b1020, roughness:0.6}));
+  pack.position.set(0, 0.28, -0.22); pack.castShadow = true; spine.add(pack);
+  const cell = new THREE.Mesh(new THREE.BoxGeometry(0.18,0.22,0.10), cellM);
+  cell.position.set(0,0.32,-0.33); spine.add(cell);
+  const cellRing = new THREE.Mesh(new THREE.TorusGeometry(0.11,0.015,10,24), new THREE.MeshStandardMaterial({color:0x6cf0ff, emissive:0x6cf0ff, emissiveIntensity:2.0}));
+  cellRing.rotation.x = Math.PI/2; cellRing.position.set(0,0.32,-0.33); spine.add(cellRing);
+
+  // --- LIMBS -------------------------------------------------------
+  function limb(group, upperLen, lowerLen, radiusU, radiusL, mats, side){
+    const g = new THREE.Group();
+    // upper (hangs down from group origin)
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(radiusU*0.9, radiusU, upperLen, 10), mats.u);
+    upper.position.y = -upperLen/2; upper.castShadow = true;
+    g.add(upper);
+    // knee/elbow joint
+    const knee = new THREE.Group();
+    knee.position.y = -upperLen;
+    g.add(knee);
+    const lower = new THREE.Mesh(new THREE.CylinderGeometry(radiusL*0.85, radiusL*0.9, lowerLen, 10), mats.l);
+    lower.position.y = -lowerLen/2; lower.castShadow = true;
+    knee.add(lower);
+    // end (hand or foot)
+    const end = new THREE.Group();
+    end.position.y = -lowerLen;
+    knee.add(end);
+    if(mats.end){
+      const e = new THREE.Mesh(mats.endGeo || new THREE.BoxGeometry(0.11,0.06,0.18), mats.end);
+      e.position.y = -0.02;
+      if(mats.endGeo && mats.endGeo.type==='SphereGeometry') e.position.y = 0;
+      e.castShadow = true;
+      end.add(e);
+    }
+    group.add(g);
+    return {root:g, knee, end, upperLen, lowerLen};
+  }
+
+  // ARMS — anchored at shoulders
+  const shoulderL = new THREE.Group(); shoulderL.position.set( 0.22, 0.52, 0.0); spine.add(shoulderL);
+  const shoulderR = new THREE.Group(); shoulderR.position.set(-0.22, 0.52, 0.0); spine.add(shoulderR);
+  const armL = limb(shoulderL, 0.26, 0.28, 0.055, 0.045, {u:suit, l:skin, end:skin, endGeo:new THREE.SphereGeometry(0.055,10,8)}, 'L');
+  const armR = limb(shoulderR, 0.26, 0.28, 0.055, 0.045, {u:suit, l:skin, end:skin, endGeo:new THREE.SphereGeometry(0.055,10,8)}, 'R');
+
+  // LEGS — anchored at hip joints
+  const hipL = new THREE.Group(); hipL.position.set( 0.10, 0.0, 0.0); hips.add(hipL);
+  const hipR = new THREE.Group(); hipR.position.set(-0.10, 0.0, 0.0); hips.add(hipR);
+  const legL = limb(hipL, 0.42, 0.42, 0.075, 0.06, {u:pants, l:pants, end:shoe}, 'L');
+  const legR = limb(hipR, 0.42, 0.42, 0.075, 0.06, {u:pants, l:pants, end:shoe}, 'R');
+
+  root.castShadow = true;
+  root.traverse(o=>{ if(o.isMesh){ o.castShadow = true; }});
+
+  COURIER.root = root;
+  COURIER.pivot = pivot;
+  COURIER.hips = hips;
+  COURIER.spine = spine;
+  COURIER.head = head;
+  COURIER.shoulderL = shoulderL;
+  COURIER.shoulderR = shoulderR;
+  COURIER.hipL = hipL;
+  COURIER.hipR = hipR;
+  COURIER.armL = armL;
+  COURIER.armR = armR;
+  COURIER.legL = legL;
+  COURIER.legR = legR;
+
+  scene.add(root);
+}
+
+/* ---------- courier animation state ---------- */
+const PlayerState = {
+  started: false,
+  dead: false,
+  won: false,
+  endless: false,
+  z: 0,                 // forward distance (world z grows negative)
+  lane: 1,              // 0,1,2
+  laneX: 0,
+  laneT: 0,             // lane lerp 0..1
+  laneFrom: 0,
+  laneTo: 0,
+  airborne: false,
+  vy: 0,
+  y: 0,
+  sliding: false,
+  slideT: 0,
+  vaulting: false,
+  vaultT: 0,
+  phase: 0,             // run cycle phase
+  speed: SPEED,
+  timeSec: 0,
+  bestEndless: parseInt(localStorage.getItem('skyrelay_best')||'0',10)||0,
+  finalTime: null,
+  failReason: '',
+  lastStepFoot: 0,
+  // victory sequence
+  winT: 0,
+  beaconIgnited: false,
+};
+UI.best.textContent  = PlayerState.bestEndless + ' M';
+UI.ebest.textContent = PlayerState.bestEndless + ' M';
+
+/* ================================================================
+   COURSE — rooftops, hazards, city
+================================================================ */
+const COURSE_LEN = 360;
+const START_PAD  = 20;    // starting rooftop before z=0
+const END_PAD    = 40;    // beacon tower + landing after 360
+const ROOF_WIDTH = 12;    // across
+
+// gaps (start,end) in meters from start
+const GAP_A = [96,100];
+const GAP_B = [264,269];
+
+// hazards list for both fixed + endless
+const hazards = [];
+
+/* world group so we can offset */
+const world = new THREE.Group();
+scene.add(world);
+
+/* --- rooftop builder: segmented planks, gap handled explicitly --- */
+const ROOF_SEGMENTS = [];   // {zStart,zEnd,mesh}
+function addRoofSegment(zStart, zEnd){
+  const len = zEnd - zStart;
+  if(len <= 0) return;
+  const geo = new THREE.BoxGeometry(ROOF_WIDTH, 0.6, len);
+  const mat = new THREE.MeshStandardMaterial({color:0x2a2f3a, roughness:0.85, metalness:0.05});
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(0, ROOF_Y - 0.3, -((zStart+zEnd)/2));
+  m.receiveShadow = true;
+  world.add(m);
+  ROOF_SEGMENTS.push({zStart, zEnd, mesh:m});
+
+  // edge trim (glowing, roof edges easy to read)
+  const trimMat = new THREE.MeshStandardMaterial({color:0x4080c0, emissive:0x2060a0, emissiveIntensity:0.4});
+  const trimL = new THREE.Mesh(new THREE.BoxGeometry(0.15,0.08,len), trimMat);
+  trimL.position.set( ROOF_WIDTH/2 - 0.1, 0.04, -((zStart+zEnd)/2));
+  world.add(trimL);
+  const trimR = trimL.clone();
+  trimR.position.x = -(ROOF_WIDTH/2 - 0.1);
+  world.add(trimR);
+
+  // start/end strips
+  const stripMat = new THREE.MeshStandardMaterial({color:0xffb340, emissive:0xff8a20, emissiveIntensity:0.9});
+  const stripS = new THREE.Mesh(new THREE.BoxGeometry(ROOF_WIDTH, 0.06, 0.25), stripMat);
+  stripS.position.set(0, 0.03, -zStart);
+  world.add(stripS);
+  const stripE = stripS.clone();
+  stripE.position.z = -zEnd;
+  world.add(stripE);
+
+  // simple surface detail — vents
+  const ventMat = new THREE.MeshStandardMaterial({color:0x1b1f27, roughness:0.9});
+  for(let i=0;i<Math.max(1,Math.floor(len/18));i++){
+    const vz = zStart + 4 + (len-8) * (i+0.5)/Math.max(1,Math.floor(len/18));
+    const v = new THREE.Mesh(new THREE.BoxGeometry(0.9,0.5,0.9), ventMat);
+    v.position.set((i%2?-1:1)*(ROOF_WIDTH/2-1.2), 0.25, -vz);
+    v.receiveShadow = true; v.castShadow = true;
+    world.add(v);
+  }
+}
+
+function roofSupport(zStart, zEnd){
+  // concrete building below the roof — decorative
+  const h = 120;
+  const len = zEnd - zStart;
+  const geo = new THREE.BoxGeometry(ROOF_WIDTH-0.4, h, len-0.4);
+  const mat = new THREE.MeshStandardMaterial({color:0x14181f, roughness:0.95});
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(0, -h/2 - 0.3, -((zStart+zEnd)/2));
+  m.receiveShadow = true;
+  world.add(m);
+
+  // sparse lit windows
+  const wmat = new THREE.MeshBasicMaterial({color:0xffcc66});
+  for(let y=-h+6; y<-2; y+=3){
+    for(let xi=0; xi<4; xi++){
+      if(Math.random() > 0.08) continue;
+      const w = new THREE.Mesh(new THREE.PlaneGeometry(0.6,0.6), wmat);
+      const face = Math.floor(Math.random()*2);
+      if(face===0){
+        w.position.set(ROOF_WIDTH/2 - 0.19, y, -(zStart+Math.random()*len));
+        w.rotation.y = Math.PI/2;
+      } else {
+        w.position.set(-(ROOF_WIDTH/2 - 0.19), y, -(zStart+Math.random()*len));
+        w.rotation.y = -Math.PI/2;
+      }
+      world.add(w);
+    }
+  }
+}
+
+/* --- hazards --- */
+function makeBarrier(z, lanesBlocked){
+  // tall barrier blocks given lanes (0,1,2)
+  const group = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({color:0x33180c, roughness:0.7, metalness:0.1});
+  const emissive = new THREE.MeshStandardMaterial({color:0xff5a33, emissive:0xff4422, emissiveIntensity:1.0});
+  lanesBlocked.forEach(li=>{
+    const x = LANE_X[li];
+    const b = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.4, 0.6), mat);
+    b.position.set(x, 1.2, -z);
+    b.castShadow = true; b.receiveShadow = true;
+    group.add(b);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.18, 0.62), emissive);
+    stripe.position.set(x, 1.95, -z); group.add(stripe);
+    const stripe2 = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.18, 0.62), emissive);
+    stripe2.position.set(x, 0.45, -z); group.add(stripe2);
+  });
+  world.add(group);
+  hazards.push({type:'barrier', z, lanes:lanesBlocked, mesh:group, yTop:2.4, yBot:0});
+}
+
+function makeBeam(z){
+  // full-width low beam → must slide
+  const group = new THREE.Group();
+  const matP = new THREE.MeshStandardMaterial({color:0x201020, roughness:0.7});
+  const matE = new THREE.MeshStandardMaterial({color:0xff2a88, emissive:0xff1a66, emissiveIntensity:1.3});
+  const postL = new THREE.Mesh(new THREE.BoxGeometry(0.4,3.0,0.4), matP);
+  postL.position.set( ROOF_WIDTH/2-0.2, 1.5, -z); group.add(postL);
+  const postR = postL.clone(); postR.position.x = -postL.position.x; group.add(postR);
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(ROOF_WIDTH, 0.25, 0.3), matE);
+  beam.position.set(0, 1.85, -z); group.add(beam);
+  // warning glow
+  const warn = new THREE.Mesh(new THREE.BoxGeometry(ROOF_WIDTH, 0.04, 0.6), new THREE.MeshBasicMaterial({color:0xff2a88,transparent:true,opacity:0.5}));
+  warn.position.set(0, 0.03, -z); group.add(warn);
+  world.add(group);
+  hazards.push({type:'beam', z, mesh:group, yBot:1.72, yTop:1.98});
+}
+
+function makeRail(z){
+  // waist-high rail — vault (jump) required
+  const group = new THREE.Group();
+  const matP = new THREE.MeshStandardMaterial({color:0x0e1a28, roughness:0.4, metalness:0.7});
+  const matR = new THREE.MeshStandardMaterial({color:0x7cd1ff, emissive:0x2a7ad0, emissiveIntensity:0.9, metalness:0.6, roughness:0.3});
+  const postMat = new THREE.MeshStandardMaterial({color:0x1a2238, roughness:0.5, metalness:0.6});
+  for(let i=-2;i<=2;i++){
+    const p = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.0, 0.18), postMat);
+    p.position.set(i*ROOF_WIDTH/4, 0.5, -z); group.add(p);
+  }
+  const top = new THREE.Mesh(new THREE.BoxGeometry(ROOF_WIDTH, 0.12, 0.14), matR);
+  top.position.set(0, 1.0, -z); group.add(top);
+  const mid = new THREE.Mesh(new THREE.BoxGeometry(ROOF_WIDTH, 0.06, 0.08), matP);
+  mid.position.set(0, 0.55, -z); group.add(mid);
+  // warning strip
+  const warn = new THREE.Mesh(new THREE.BoxGeometry(ROOF_WIDTH, 0.04, 0.45), new THREE.MeshBasicMaterial({color:0x7cd1ff,transparent:true,opacity:0.45}));
+  warn.position.set(0, 0.03, -z); group.add(warn);
+  world.add(group);
+  hazards.push({type:'rail', z, mesh:group, yBot:0.2, yTop:1.05});
+}
+
+/* --- beacon tower at finish --- */
+let BEACON = null;
+function makeBeacon(zFinish){
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(1.0,1.6,14,16), new THREE.MeshStandardMaterial({color:0x1a2234, roughness:0.4, metalness:0.6}));
+  body.position.set(0, 7, -(zFinish+10));
+  body.castShadow = true;
+  g.add(body);
+  const top = new THREE.Mesh(new THREE.ConeGeometry(0.9, 2.0, 12), new THREE.MeshStandardMaterial({color:0x0b1020, roughness:0.4, metalness:0.7}));
+  top.position.set(0, 15, -(zFinish+10)); g.add(top);
+  // orb — the thing that ignites
+  const orbMat = new THREE.MeshStandardMaterial({color:0x224466, emissive:0x112233, emissiveIntensity:0.5, roughness:0.4, metalness:0.1});
+  const orb = new THREE.Mesh(new THREE.SphereGeometry(1.6, 24, 16), orbMat);
+  orb.position.set(0, 16.5, -(zFinish+10));
+  g.add(orb);
+  // halo (invisible until ignition)
+  const halo = new THREE.Mesh(new THREE.RingGeometry(2.2, 2.6, 48), new THREE.MeshBasicMaterial({color:0xffe6a0, transparent:true, opacity:0.0, side:THREE.DoubleSide}));
+  halo.position.set(0,16.5, -(zFinish+10));
+  halo.lookAt(0,16.5,0);
+  g.add(halo);
+  // beam light (added at ignition)
+  const light = new THREE.PointLight(0xffe08a, 0, 120, 2);
+  light.position.set(0, 18, -(zFinish+10));
+  g.add(light);
+  // floor pad at finish line
+  const pad = new THREE.Mesh(new THREE.CylinderGeometry(3.8,3.8,0.12,32), new THREE.MeshStandardMaterial({color:0x1a2234, emissive:0x3366aa, emissiveIntensity:0.4}));
+  pad.position.set(0, 0.06, -zFinish);
+  g.add(pad);
+  world.add(g);
+  BEACON = {group:g, orb, halo, light, orbMat, z:zFinish};
+}
+
+/* --- fixed course assembly --- */
+let LIGHT_WAVE = null;
+let FLASH_SPHERE = null;
+function buildFixedCourse(){
+  // segment 1: start pad to GAP_A[0]
+  addRoofSegment(-START_PAD, GAP_A[0]);
+  roofSupport(-START_PAD, GAP_A[0]);
+  // segment 2: between gaps
+  addRoofSegment(GAP_A[1], GAP_B[0]);
+  roofSupport(GAP_A[1], GAP_B[0]);
+  // segment 3: last segment to finish + beacon pad
+  addRoofSegment(GAP_B[1], COURSE_LEN + END_PAD);
+  roofSupport(GAP_B[1], COURSE_LEN + END_PAD);
+
+  // hazards
+  makeBarrier(48, [1,2]);     // only LEFT (lane 0) open
+  // gap A at 96–100
+  makeBeam(152);
+  makeBarrier(208, [0,1]);    // only RIGHT (lane 2) open
+  // gap B at 264–269
+  makeBeam(288);
+  makeRail(320);
+
+  // start line
+  const slMat = new THREE.MeshBasicMaterial({color:0x7cd1ff,transparent:true,opacity:0.6});
+  const sl = new THREE.Mesh(new THREE.PlaneGeometry(ROOF_WIDTH,0.3), slMat);
+  sl.rotation.x = -Math.PI/2;
+  sl.position.set(0, 0.07, 0);
+  world.add(sl);
+
+  // finish line
+  const fl = new THREE.Mesh(new THREE.PlaneGeometry(ROOF_WIDTH,0.5), new THREE.MeshBasicMaterial({color:0xffc96b}));
+  fl.rotation.x = -Math.PI/2;
+  fl.position.set(0, 0.08, -COURSE_LEN);
+  world.add(fl);
+
+  makeBeacon(COURSE_LEN);
+
+  // victory light wave: an additive glow shell + a flash sphere
+  LIGHT_WAVE = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 40, 20),
+    new THREE.MeshBasicMaterial({color:0xfff2b0, transparent:true, opacity:0.0, blending:THREE.AdditiveBlending, side:THREE.FrontSide, depthWrite:false})
+  );
+  LIGHT_WAVE.position.set(0, 16.5, -(COURSE_LEN+10));
+  LIGHT_WAVE.visible = false;
+  world.add(LIGHT_WAVE);
+
+  // inner intense flash sphere
+  FLASH_SPHERE = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 24, 12),
+    new THREE.MeshBasicMaterial({color:0xfff6c8, transparent:true, opacity:0.0, blending:THREE.AdditiveBlending, depthWrite:false})
+  );
+  FLASH_SPHERE.position.set(0, 16.5, -(COURSE_LEN+10));
+  FLASH_SPHERE.visible = false;
+  world.add(FLASH_SPHERE);
+}
+
+/* ---------- endless state (built after victory, isolated) ---------- */
+const Endless = {
+  built: false,
+  nextZ: 20,
+  hazardsZ: [],  // added hazards in order
+  // rolling roof — infinite looks made by extending segments
+  roofEnd: COURSE_LEN+END_PAD,
+};
+
+/* ================================================================
+   CITY — layered skyline with atmosphere
+================================================================ */
+function buildCity(){
+  const bgroup = new THREE.Group();
+  world.add(bgroup);
+
+  const rand = (seed=>()=>{ seed = (seed*9301+49297)%233280; return seed/233280; })(12345);
+
+  // CLOSE: parallel adjacent rooftops left/right of the course
+  const bmat = [
+    new THREE.MeshStandardMaterial({color:0x0e1320, roughness:0.9}),
+    new THREE.MeshStandardMaterial({color:0x121824, roughness:0.9}),
+    new THREE.MeshStandardMaterial({color:0x0b0f18, roughness:0.9}),
+  ];
+
+  const total = COURSE_LEN + END_PAD + 100;
+  for(let side=-1; side<=1; side+=2){
+    let z = -START_PAD-30;
+    while(z < total){
+      const w = 8 + rand()*10;
+      const h = 60 + rand()*120;
+      const d = 10 + rand()*18;
+      const x = side*(ROOF_WIDTH/2 + 4 + rand()*10);
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), bmat[Math.floor(rand()*3)]);
+      b.position.set(x, h/2 - 8 - rand()*22, -(z + d/2));
+      b.receiveShadow = true;
+      bgroup.add(b);
+      // sparse lit windows (texture-free: emissive quads)
+      const litCount = Math.floor(rand()*5);
+      for(let i=0;i<litCount;i++){
+        const yw = -4 + rand()*(h-10);
+        const face = rand() < 0.5 ? 1 : -1;
+        const wq = new THREE.Mesh(new THREE.PlaneGeometry(0.7,0.9), new THREE.MeshBasicMaterial({color:rand()<0.2?0x8fd6ff:0xffcc66}));
+        wq.position.set(x + face*(w/2+0.02), b.position.y - h/2 + yw, -(z + rand()*d));
+        wq.rotation.y = face<0 ? -Math.PI/2 : Math.PI/2;
+        bgroup.add(wq);
+      }
+      // antenna
+      if(rand()<0.3){
+        const a = new THREE.Mesh(new THREE.CylinderGeometry(0.06,0.06,8,6), new THREE.MeshStandardMaterial({color:0x101722}));
+        a.position.set(x + (rand()-0.5)*w*0.4, b.position.y + h/2 + 4, -(z + d/2 + (rand()-0.5)*d*0.4));
+        bgroup.add(a);
+      }
+      z += d + 1 + rand()*3;
+    }
+  }
+
+  // MID: buildings further out, more sparse but taller
+  for(let side=-1; side<=1; side+=2){
+    let z = -START_PAD-50;
+    while(z < total+50){
+      const w = 14 + rand()*20;
+      const h = 90 + rand()*180;
+      const d = 18 + rand()*30;
+      const x = side*(ROOF_WIDTH/2 + 24 + rand()*30);
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), bmat[Math.floor(rand()*3)]);
+      b.position.set(x, h/2 - 10 - rand()*30, -(z + d/2));
+      bgroup.add(b);
+      // some windows
+      const lit = Math.floor(rand()*8);
+      for(let i=0;i<lit;i++){
+        const yw = -4 + rand()*(h-10);
+        const face = rand()<0.5?1:-1;
+        const wq = new THREE.Mesh(new THREE.PlaneGeometry(1.0,1.2), new THREE.MeshBasicMaterial({color:rand()<0.2?0x8fd6ff:0xffcc66}));
+        wq.position.set(x + face*(w/2+0.02), b.position.y - h/2 + yw, -(z + rand()*d));
+        wq.rotation.y = face<0 ? -Math.PI/2 : Math.PI/2;
+        bgroup.add(wq);
+      }
+      z += d + rand()*12;
+    }
+  }
+
+  // FAR silhouette — big flat quads with varied building silhouettes for depth
+  const farMat = new THREE.MeshBasicMaterial({color:0x090d16});
+  for(let side=-1; side<=1; side+=2){
+    const shape = new THREE.Shape();
+    let x = 0;
+    shape.moveTo(0,0);
+    for(let i=0;i<60;i++){
+      const w = 6+Math.random()*16;
+      const h = 60+Math.random()*180;
+      shape.lineTo(x, h);
+      shape.lineTo(x+w, h);
+      x += w;
+    }
+    shape.lineTo(x, 0);
+    shape.lineTo(0, 0);
+    const geo = new THREE.ShapeGeometry(shape);
+    const m = new THREE.Mesh(geo, farMat);
+    m.position.set(side*90, -20, -200);
+    bgroup.add(m);
+  }
+
+  // Ambient sky disk — subtle dusk glow near horizon ahead
+  const dusk = new THREE.Mesh(
+    new THREE.PlaneGeometry(1200, 300),
+    new THREE.MeshBasicMaterial({color:0x182340, transparent:true, opacity:0.55})
+  );
+  dusk.position.set(0, 140, -800);
+  bgroup.add(dusk);
+
+  // low-haze ground glow (streetlight residue below)
+  const haze = new THREE.Mesh(
+    new THREE.PlaneGeometry(900, 60),
+    new THREE.MeshBasicMaterial({color:0x4a2a1a, transparent:true, opacity:0.22})
+  );
+  haze.position.set(0, -34, -400);
+  bgroup.add(haze);
+
+  // Stars
+  const starGeo = new THREE.BufferGeometry();
+  const starCount = 600;
+  const pts = new Float32Array(starCount*3);
+  for(let i=0;i<starCount;i++){
+    pts[3*i]   = (Math.random()-0.5)*800;
+    pts[3*i+1] = 80 + Math.random()*220;
+    pts[3*i+2] = -200 - Math.random()*600;
+  }
+  starGeo.setAttribute('position', new THREE.BufferAttribute(pts, 3));
+  const starMat = new THREE.PointsMaterial({color:0xcfe0ff, size:0.9, sizeAttenuation:true, transparent:true, opacity:0.8});
+  const stars = new THREE.Points(starGeo, starMat);
+  world.add(stars);
+
+  // === the memorable visual surprise:
+  // a huge blackout-emergency airship drifting above the city, searchlight sweeping
+  const airship = new THREE.Group();
+  const bodyM = new THREE.MeshStandardMaterial({color:0x121824, roughness:0.5, metalness:0.1});
+  const bellyM= new THREE.MeshStandardMaterial({color:0x080c14, roughness:0.6});
+  const hullG = new THREE.Mesh(new THREE.SphereGeometry(10, 22, 14), bodyM);
+  hullG.scale.set(1,0.55,2.8);
+  airship.add(hullG);
+  // belly stripe emissive
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.3, 24), new THREE.MeshStandardMaterial({color:0x7cd1ff, emissive:0x3a9edd, emissiveIntensity:1.2}));
+  stripe.position.set(0,-4.2,0); airship.add(stripe);
+  const gondola = new THREE.Mesh(new THREE.BoxGeometry(4.0,1.8,7.0), bellyM);
+  gondola.position.set(0,-6,0); airship.add(gondola);
+  // bright nav lights — fog:false so they punch through the city haze
+  const navLMat = new THREE.MeshBasicMaterial({color:0xff5a4a, fog:false});
+  const navRMat = new THREE.MeshBasicMaterial({color:0x9effc8, fog:false});
+  const navL = new THREE.Mesh(new THREE.SphereGeometry(0.7,10,8), navLMat);
+  navL.position.set(0,-6,-5); airship.add(navL);
+  const navR = new THREE.Mesh(new THREE.SphereGeometry(0.7,10,8), navRMat);
+  navR.position.set(0,-6, 5); airship.add(navR);
+  // top warning strobe
+  const strobe = new THREE.Mesh(new THREE.SphereGeometry(1.0,10,8), new THREE.MeshBasicMaterial({color:0xffe08a, transparent:true, opacity:1.0, fog:false}));
+  strobe.position.set(0, 5.5, 0); airship.add(strobe);
+  // searchlight cone
+  const searchMat = new THREE.MeshBasicMaterial({color:0xcfe8ff, transparent:true, opacity:0.15, side:THREE.DoubleSide, blending:THREE.AdditiveBlending, depthWrite:false});
+  const search = new THREE.Mesh(new THREE.ConeGeometry(14, 60, 20, 1, true), searchMat);
+  search.position.set(0, -34, 0);  // cone points down
+  airship.add(search);
+  // bright point light at the gondola
+  const airLight = new THREE.PointLight(0xffe08a, 1.4, 40, 2);
+  airLight.position.set(0,-5,0);
+  airship.add(airLight);
+
+  airship.position.set(-45, 36, -120);
+  airship.rotation.y = 0.25;
+  world.add(airship);
+  Airship = airship;
+  Airship.strobe = strobe;
+  Airship.search = search;
+  Airship.light = airLight;
+
+  // dim smokestacks with slow plumes (far distance)
+  for(let i=0;i<4;i++){
+    const stackMat = new THREE.MeshStandardMaterial({color:0x080a10});
+    const s = new THREE.Mesh(new THREE.CylinderGeometry(1.4,2.0,30,10), stackMat);
+    s.position.set((i%2?1:-1)*(50+Math.random()*30), -10+15, -(80+i*90));
+    bgroup.add(s);
+    const plume = new THREE.Mesh(new THREE.SphereGeometry(5,12,8), new THREE.MeshBasicMaterial({color:0x101720, transparent:true, opacity:0.5}));
+    plume.position.set(s.position.x, s.position.y+22, s.position.z);
+    bgroup.add(plume);
+    plumes.push(plume);
+  }
+}
+let Airship = null;
+const plumes = [];
+
+/* ================================================================
+   PLAYER I/O
+================================================================ */
+const Keys = {};
+window.addEventListener('keydown', (e)=>{
+  const k = e.key.toLowerCase();
+  if(['arrowleft','arrowright','arrowup','arrowdown',' ','space'].includes(k)) e.preventDefault();
+  Keys[k] = true;
+  handleKey(k, e);
+});
+window.addEventListener('keyup', (e)=>{
+  const k = e.key.toLowerCase();
+  Keys[k] = false;
+});
+
+function handleKey(k, e){
+  if(k==='r'){ resetToReady(); return; }
+  if(UI.ready.classList.contains('on')){
+    if(k===' ' || k==='space'){ beginRun(false); }
+    return;
+  }
+  if(UI.victory.classList.contains('on')){
+    if(k==='e'){ openEndless(); }
+    else if(k==='r'){ resetToReady(); }
+    return;
+  }
+  if(UI.fail.classList.contains('on')){
+    if(k==='r'){ resetToReady(); }
+    return;
+  }
+  if(UI.endless.classList.contains('on')){
+    if(k===' ' || k==='space'){ beginRun(true); }
+    return;
+  }
+  if(!PlayerState.started || PlayerState.dead || PlayerState.won) return;
+
+  if(k==='a' || k==='arrowleft'){ tryLane(-1); }
+  else if(k==='d' || k==='arrowright'){ tryLane( 1); }
+  else if(k===' ' || k==='space'){ tryJumpOrVault(); }
+  else if(k==='s' || k==='arrowdown'){ trySlide(); }
+}
+
+function tryLane(dir){
+  const target = Math.max(0, Math.min(2, PlayerState.lane + dir));
+  if(target === PlayerState.lane) return;
+  // can't change lanes mid-vault
+  if(PlayerState.vaulting) return;
+  PlayerState.laneFrom = PlayerState.laneX;
+  PlayerState.lane = target;
+  PlayerState.laneTo = LANE_X[target];
+  PlayerState.laneT = 0;
+  sfx('swoosh');
+}
+
+function tryJumpOrVault(){
+  // vault trigger handled on hit — here we initiate a jump if grounded
+  if(PlayerState.airborne || PlayerState.sliding || PlayerState.vaulting) return;
+  PlayerState.airborne = true;
+  PlayerState.vy = JUMP_V0;
+  sfx('jump');
+}
+
+function trySlide(){
+  if(PlayerState.airborne || PlayerState.sliding || PlayerState.vaulting) return;
+  PlayerState.sliding = true;
+  PlayerState.slideT = 0;
+  sfx('slide');
+}
+
+/* ================================================================
+   STATE FLOW
+================================================================ */
+function resetToReady(){
+  PlayerState.started = false;
+  PlayerState.dead = false;
+  PlayerState.won = false;
+  PlayerState.endless = false;
+  PlayerState.z = 0;
+  PlayerState.lane = 1;
+  PlayerState.laneX = 0;
+  PlayerState.laneT = 1;
+  PlayerState.laneFrom = 0; PlayerState.laneTo = 0;
+  PlayerState.airborne = false;
+  PlayerState.vy = 0; PlayerState.y = 0;
+  PlayerState.sliding = false; PlayerState.slideT = 0;
+  PlayerState.vaulting = false; PlayerState.vaultT = 0;
+  PlayerState.vaultingTriggered = false;
+  PlayerState.phase = 0;
+  PlayerState.speed = SPEED;
+  PlayerState.timeSec = 0;
+  PlayerState.finalTime = null;
+  PlayerState.winT = 0;
+  PlayerState.beaconIgnited = false;
+
+  restoreFixedCourse();
+
+  if(BEACON){
+    BEACON.orbMat.emissiveIntensity = 0.5;
+    BEACON.orbMat.color.setHex(0x224466);
+    BEACON.orbMat.emissive.setHex(0x112233);
+    BEACON.light.intensity = 0;
+    BEACON.halo.material.opacity = 0;
+  }
+  if(LIGHT_WAVE){ LIGHT_WAVE.visible=false; LIGHT_WAVE.material.opacity=0.0; LIGHT_WAVE.scale.setScalar(1); }
+  if(FLASH_SPHERE){ FLASH_SPHERE.visible=false; FLASH_SPHERE.material.opacity=0.0; FLASH_SPHERE.scale.setScalar(1); }
+  DARK_WINDOWS.forEach(w=>{
+    if(w.lit){
+      w.lit = false;
+      w.mesh.material = new THREE.MeshBasicMaterial({color:0x0c111a});
+    }
+  });
+  renderer.toneMappingExposure = 1.0;
+
+  // snap camera back behind player
+  camera.position.set(0, 4.2, 7.5);
+  camera.lookAt(0, 1, -12);
+
+  showOverlay('ready');
+}
+
+function beginRun(endless){
+  hideOverlays();
+  // full player reset
+  PlayerState.started = true;
+  PlayerState.endless = !!endless;
+  PlayerState.timeSec = 0;
+  PlayerState.z = 0;
+  PlayerState.speed = SPEED;
+  PlayerState.lane = 1;
+  PlayerState.laneX = 0;
+  PlayerState.laneFrom = 0; PlayerState.laneTo = 0; PlayerState.laneT = 1;
+  PlayerState.airborne = false;
+  PlayerState.y = 0; PlayerState.vy = 0;
+  PlayerState.sliding = false; PlayerState.slideT = 0;
+  PlayerState.vaulting = false; PlayerState.vaultT = 0;
+  PlayerState.vaultingTriggered = false;
+  PlayerState.dead = false;
+  PlayerState.won = false;
+  PlayerState.winT = 0;
+  PlayerState.beaconIgnited = false;
+  PlayerState.finalTime = null;
+
+  // reset beacon visual to dim
+  if(BEACON){
+    BEACON.orbMat.emissiveIntensity = 0.5;
+    BEACON.orbMat.color.setHex(0x224466);
+    BEACON.orbMat.emissive.setHex(0x112233);
+    BEACON.light.intensity = 0;
+    BEACON.halo.material.opacity = 0;
+  }
+  if(LIGHT_WAVE){ LIGHT_WAVE.visible=false; LIGHT_WAVE.material.opacity=0.0; LIGHT_WAVE.scale.setScalar(1); }
+  if(FLASH_SPHERE){ FLASH_SPHERE.visible=false; FLASH_SPHERE.material.opacity=0.0; FLASH_SPHERE.scale.setScalar(1); }
+  DARK_WINDOWS.forEach(w=>{
+    if(w.lit){
+      w.lit = false;
+      w.mesh.material = new THREE.MeshBasicMaterial({color:0x0c111a});
+    }
+  });
+  renderer.toneMappingExposure = 1.0;
+
+  if(endless){
+    enterEndlessMode();
+  } else {
+    restoreFixedCourse();
+  }
+}
+
+/* --- swap world layout between fixed and endless --- */
+function enterEndlessMode(){
+  // destroy fixed hazard meshes & remove from hazards[]
+  for(let i=hazards.length-1; i>=0; i--){
+    if(hazards[i].isEndless) continue;
+    if(hazards[i].mesh) world.remove(hazards[i].mesh);
+    hazards.splice(i, 1);
+  }
+  // patch the fixed-course gaps with a seamless roof
+  if(!Endless.gapsPatched){
+    extendEndlessRoof(GAP_A[0]-0.05, GAP_A[1]+0.05);
+    extendEndlessRoof(GAP_B[0]-0.05, GAP_B[1]+0.05);
+    Endless.gapsPatched = true;
+  }
+  if(!Endless.built){
+    Endless.built = true;
+    Endless.nextZ = 30;
+    Endless.roofEnd = COURSE_LEN+END_PAD;
+  }
+}
+
+function restoreFixedCourse(){
+  // if endless mode added hazards, remove them
+  for(let i=hazards.length-1; i>=0; i--){
+    if(hazards[i].isEndless){
+      if(hazards[i].mesh) world.remove(hazards[i].mesh);
+      hazards.splice(i, 1);
+    }
+  }
+  // remove endless roofs (they covered gaps etc)
+  EndlessRoofs.forEach(r=>{
+    world.remove(r.mesh);
+    if(r.extras) r.extras.forEach(e=>world.remove(e));
+  });
+  EndlessRoofs.length = 0;
+  Endless.built = false;
+  Endless.gapsPatched = false;
+  Endless.nextZ = 30;
+  Endless.roofEnd = COURSE_LEN+END_PAD;
+
+  // if the fixed hazards aren't present (we destroyed them), rebuild
+  if(!hasFixedHazards()){
+    rebuildFixedHazards();
+  }
+}
+
+function hasFixedHazards(){
+  return hazards.some(h=>!h.isEndless);
+}
+
+function rebuildFixedHazards(){
+  makeBarrier(48, [1,2]);
+  makeBeam(152);
+  makeBarrier(208, [0,1]);
+  makeBeam(288);
+  makeRail(320);
+}
+
+function openEndless(){
+  hideOverlays();
+  // keep victory state wiped
+  PlayerState.won = false;
+  PlayerState.dead = false;
+  // clear beacon (so it's "night" again for endless style)
+  if(BEACON){
+    BEACON.orbMat.emissiveIntensity = 0.5;
+    BEACON.orbMat.color.setHex(0x224466);
+    BEACON.light.intensity = 0.1;
+  }
+  showOverlay('endless');
+}
+
+function endRunFail(reason){
+  if(PlayerState.dead || PlayerState.won) return;
+  PlayerState.dead = true;
+  PlayerState.failReason = reason;
+  sfx('fail');
+  setTimeout(()=>{
+    if(PlayerState.endless){
+      const dist = Math.floor(PlayerState.z);
+      if(dist > PlayerState.bestEndless){
+        PlayerState.bestEndless = dist;
+        try{ localStorage.setItem('skyrelay_best', String(dist)); }catch(e){}
+      }
+      UI.best.textContent  = PlayerState.bestEndless + ' M';
+      UI.ebest.textContent = PlayerState.bestEndless + ' M';
+    }
+    UI.fdist.textContent = Math.floor(PlayerState.z) + ' M';
+    UI.failwhy.textContent = reason;
+    showOverlay('fail');
+  }, 1100);
+}
+
+function endRunWin(){
+  if(PlayerState.dead || PlayerState.won) return;
+  PlayerState.won = true;
+  PlayerState.finalTime = PlayerState.timeSec;
+  PlayerState.winT = 0;
+  sfx('win');
+}
+
+/* ---------- overlays ---------- */
+function hideOverlays(){ [UI.ready, UI.victory, UI.fail, UI.endless].forEach(o=>o.classList.remove('on')); }
+function showOverlay(name){ hideOverlays(); UI[name].classList.add('on'); }
+
+/* ================================================================
+   ENDLESS content generation
+================================================================ */
+const EndlessRoofs = [];
+function extendEndlessRoof(z0, z1){
+  const len = z1 - z0;
+  const geo = new THREE.BoxGeometry(ROOF_WIDTH, 0.6, len);
+  const mat = new THREE.MeshStandardMaterial({color:0x2a2f3a, roughness:0.85});
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(0, ROOF_Y - 0.3, -((z0+z1)/2));
+  m.receiveShadow = true;
+  world.add(m);
+  // trims
+  const trimMat = new THREE.MeshStandardMaterial({color:0x4080c0, emissive:0x2060a0, emissiveIntensity:0.4});
+  const tl = new THREE.Mesh(new THREE.BoxGeometry(0.15,0.08,len), trimMat);
+  tl.position.set( ROOF_WIDTH/2 - 0.1, 0.04, -((z0+z1)/2)); world.add(tl);
+  const tr = tl.clone(); tr.position.x = -tl.position.x; world.add(tr);
+  EndlessRoofs.push({mesh:m, zStart:z0, zEnd:z1, extras:[tl,tr]});
+  // underground support
+  const sup = new THREE.Mesh(new THREE.BoxGeometry(ROOF_WIDTH-0.4, 120, len-0.4),
+    new THREE.MeshStandardMaterial({color:0x14181f}));
+  sup.position.set(0, -60 - 0.3, -((z0+z1)/2));
+  world.add(sup);
+  EndlessRoofs.push({mesh:sup});
+}
+
+function spawnEndlessHazard(z){
+  // choose a type, always survivable
+  const types = ['barrierL','barrierR','beam','rail','gap'];
+  const t = types[Math.floor(Math.random()*types.length)];
+  if(t==='barrierL'){
+    makeEndlessBarrier(z, [1,2]);
+  } else if(t==='barrierR'){
+    makeEndlessBarrier(z, [0,1]);
+  } else if(t==='beam'){
+    makeEndlessBeam(z);
+  } else if(t==='rail'){
+    makeEndlessRail(z);
+  } else if(t==='gap'){
+    makeEndlessGap(z);
+  }
+}
+function makeEndlessBarrier(z, lanes){ makeBarrier(z, lanes); hazards[hazards.length-1].isEndless = true; Endless.hazardsZ.push({mesh:hazards[hazards.length-1].mesh}); }
+function makeEndlessBeam(z){ makeBeam(z); hazards[hazards.length-1].isEndless = true; Endless.hazardsZ.push({mesh:hazards[hazards.length-1].mesh}); }
+function makeEndlessRail(z){ makeRail(z); hazards[hazards.length-1].isEndless = true; Endless.hazardsZ.push({mesh:hazards[hazards.length-1].mesh}); }
+function makeEndlessGap(z){
+  // create a 4m gap at z..z+4 by splitting the last endless roof
+  const gapLen = 4.0;
+  // find roof segment containing z
+  const idx = EndlessRoofs.findIndex(r=>r.zStart!==undefined && z>r.zStart+2 && z<r.zEnd-gapLen-2);
+  if(idx<0) return;
+  const r = EndlessRoofs[idx];
+  world.remove(r.mesh);
+  if(r.extras) r.extras.forEach(e=>world.remove(e));
+  const z0 = r.zStart, z1 = r.zEnd;
+  EndlessRoofs.splice(idx,1);
+  extendEndlessRoof(z0, z);
+  extendEndlessRoof(z+gapLen, z1);
+  hazards.push({type:'gap', zStart:z, zEnd:z+gapLen, isEndless:true});
+  Endless.hazardsZ.push({mesh:null, zStart:z, zEnd:z+gapLen, isGap:true});
+}
+
+/* ================================================================
+   UPDATE
+================================================================ */
+let lastT = performance.now();
+function loop(now){
+  const dt = Math.min(0.05, (now-lastT)/1000);
+  lastT = now;
+  update(dt);
+  render();
+  requestAnimationFrame(loop);
+}
+
+function update(dt){
+  // victory sequence timing (keeps camera moving but no more input)
+  if(PlayerState.won){
+    PlayerState.winT += dt;
+    animateCourier(dt, 0);        // keep run cycle a bit after finish for one beat then stop
+    victorySequence(dt);
+    moveCamera(dt);
+    animateWorld(dt);
+    return;
+  }
+  if(PlayerState.dead){
+    PlayerState.y -= 10*dt;       // small collapse
+    animateCourier(dt, 0, true);
+    moveCamera(dt);
+    animateWorld(dt);
+    return;
+  }
+  if(!PlayerState.started){
+    // courier ready-idle
+    UI.dist.innerHTML = Math.floor(PlayerState.z) + '<small>M</small>';
+    animateCourier(dt, 0);
+    moveCamera(dt);
+    animateWorld(dt);
+    return;
+  }
+
+  // forward motion
+  const speed = PlayerState.speed;
+  PlayerState.z += speed*dt;
+  PlayerState.timeSec += dt;
+
+  // lane lerp
+  if(PlayerState.laneT < 1){
+    PlayerState.laneT = Math.min(1, PlayerState.laneT + dt*7.5);
+    const t = easeOutCubic(PlayerState.laneT);
+    PlayerState.laneX = PlayerState.laneFrom + (PlayerState.laneTo-PlayerState.laneFrom)*t;
+  }
+
+  // vertical motion
+  if(PlayerState.airborne){
+    PlayerState.vy -= GRAV*dt;
+    PlayerState.y  += PlayerState.vy*dt;
+  }
+
+  if(PlayerState.sliding){
+    PlayerState.slideT += dt;
+    if(PlayerState.slideT >= SLIDE_T){
+      PlayerState.sliding = false;
+      PlayerState.slideT = 0;
+    }
+  }
+  if(PlayerState.vaulting){
+    PlayerState.vaultT += dt;
+    if(PlayerState.vaultT >= 0.55){
+      PlayerState.vaulting = false;
+      PlayerState.vaultT = 0;
+    }
+  }
+
+  // gap check — if standing over a gap and NOT airborne, fall
+  const overGap = inGap(PlayerState.z);
+  if(overGap && !PlayerState.airborne){
+    // we weren't airborne when entering → begin uncontrolled fall
+    PlayerState.airborne = true;
+    PlayerState.vy = 0;
+    // mark as falling → will likely fail by y<-3
+  }
+
+  // when airborne, check if we land on a roof segment
+  if(PlayerState.airborne){
+    if(PlayerState.y <= 0 && !inGap(PlayerState.z) && PlayerState.vy <= 0){
+      PlayerState.airborne = false;
+      PlayerState.vy = 0;
+      PlayerState.y = 0;
+      sfx('land');
+    } else if(PlayerState.y < -3){
+      // fell into the gap
+      endRunFail('STEP MISSED ABOVE THE CITY');
+    }
+  }
+
+  // hazard collisions
+  checkHazards();
+
+  // finish
+  if(!PlayerState.endless && PlayerState.z >= COURSE_LEN && !PlayerState.won){
+    // finish only if we're on roof at finish
+    if(!inGap(PlayerState.z)){
+      endRunWin();
+    }
+  }
+
+  // endless: speed slowly rises and generate more roof + hazards
+  if(PlayerState.endless){
+    PlayerState.speed = SPEED + Math.min(6.0, PlayerState.z * 0.012);  // from 8 up to 14 m/s
+    // extend roof
+    const horizon = PlayerState.z + 160;
+    while(Endless.roofEnd < horizon){
+      extendEndlessRoof(Endless.roofEnd, Endless.roofEnd + 60);
+      Endless.roofEnd += 60;
+    }
+    // schedule hazards 40–70m ahead
+    while(Endless.nextZ < PlayerState.z + 120){
+      Endless.nextZ += 22 + Math.random()*18;
+      spawnEndlessHazard(Endless.nextZ);
+    }
+  }
+
+  animateCourier(dt, speed);
+  moveCamera(dt);
+  animateWorld(dt);
+
+  // HUD
+  UI.dist.innerHTML = Math.floor(PlayerState.z) + '<small>M</small>';
+}
+
+function inGap(z){
+  if(!PlayerState.endless){
+    if(z > GAP_A[0]+0.05 && z < GAP_A[1]-0.05) return true;
+    if(z > GAP_B[0]+0.05 && z < GAP_B[1]-0.05) return true;
+  }
+  // endless gaps
+  for(let i=0;i<hazards.length;i++){
+    const h = hazards[i];
+    if(h.type==='gap' && z > h.zStart+0.05 && z < h.zEnd-0.05) return true;
+  }
+  return false;
+}
+
+/* ---------- collisions ---------- */
+function checkHazards(){
+  const laneX = PlayerState.laneX;
+  const z = PlayerState.z;
+
+  // courier bounding box (axis-aligned-ish): width 0.6, depth 0.5
+  const px = laneX;
+  const pz = z;
+  const headY = PlayerState.sliding ? 0.6 : (PlayerState.y + 1.75);   // top of courier head above roof
+  const feetY = PlayerState.y;                                        // bottom
+
+  for(let i=0;i<hazards.length;i++){
+    const h = hazards[i];
+    if(h.type==='gap') continue;
+    if(h.type==='barrier'){
+      // barrier is 0.6m thick centered at h.z. if we cross it, check lane
+      if(Math.abs(pz - h.z) < 0.35){
+        // occupying a blocked lane?
+        for(const li of h.lanes){
+          if(Math.abs(px - LANE_X[li]) < 1.4){
+            // barrier top is 2.4m — we can't jump this; always fail if in lane
+            // unless we moved out of lane
+            endRunFail('BARRIER');
+            return;
+          }
+        }
+      }
+    } else if(h.type==='beam'){
+      // beam at y 1.72..1.98; must be below 1.72 when passing
+      if(Math.abs(pz - h.z) < 0.35){
+        if(headY > h.yBot && feetY < h.yTop){
+          endRunFail('LOW BEAM');
+          return;
+        }
+      }
+    } else if(h.type==='rail'){
+      // rail at 0.2..1.05; must be vaulting (airborne y>=~0.9) when crossing
+      if(Math.abs(pz - h.z) < 0.35){
+        if(PlayerState.airborne && PlayerState.y + 0.1 >= h.yTop-0.1){
+          // vault clear — trigger vault anim once
+          if(!PlayerState.vaultingTriggered){
+            PlayerState.vaulting = true;
+            PlayerState.vaultT = 0;
+            PlayerState.vaultingTriggered = true;
+            sfx('vault');
+          }
+        } else {
+          endRunFail('RAIL');
+          return;
+        }
+      } else {
+        PlayerState.vaultingTriggered = false;
+      }
+    }
+  }
+}
+
+/* ================================================================
+   COURIER ANIMATION
+================================================================ */
+function easeOutCubic(t){ return 1 - Math.pow(1-t,3); }
+
+function animateCourier(dt, speed, dead){
+  if(!COURIER.root) return;
+
+  // root position
+  COURIER.root.position.set(PlayerState.laneX, PlayerState.y, -PlayerState.z);
+
+  // slight forward tilt by speed and falling pitch
+  let pitch = speed > 0 ? -0.08 : 0;
+  if(PlayerState.airborne){
+    // tilt forward on the way up, back-flip-ish straightening at apex
+    if(PlayerState.vy > 0) pitch = -0.22;
+    else pitch = -0.1;
+  }
+  COURIER.pivot.rotation.x = THREE.MathUtils.lerp(COURIER.pivot.rotation.x || 0, pitch, Math.min(1, dt*6));
+
+  // idle breathing
+  if(speed === 0 && !dead){
+    COURIER.pivot.rotation.y = 0;
+    const b = Math.sin(performance.now()*0.003)*0.02;
+    COURIER.spine.rotation.x = b;
+    COURIER.hipL.rotation.x = 0; COURIER.hipR.rotation.x = 0;
+    COURIER.legL.knee.rotation.x = 0; COURIER.legR.knee.rotation.x = 0;
+    COURIER.shoulderL.rotation.x = 0; COURIER.shoulderR.rotation.x = 0;
+    COURIER.armL.knee.rotation.x = 0; COURIER.armR.knee.rotation.x = 0;
+    COURIER.hips.position.y = 0.95;
+    return;
+  }
+  // dead: slump forward
+  if(dead){
+    COURIER.pivot.rotation.x += (0.7 - COURIER.pivot.rotation.x)*Math.min(1,dt*3);
+    COURIER.hips.position.y += (0.6 - COURIER.hips.position.y)*Math.min(1,dt*4);
+    return;
+  }
+
+  // slide pose
+  if(PlayerState.sliding){
+    const t = PlayerState.slideT / SLIDE_T;
+    const squash = Math.min(1,t*5)*(1-Math.min(1,(t-0.7)/0.3))*(t<0.9?1:0);
+    // body lies low, legs forward
+    COURIER.pivot.rotation.x = -1.1;
+    COURIER.hips.position.y  = 0.35;
+    COURIER.spine.rotation.x = 0.35;
+    COURIER.hipL.rotation.x  = 1.0;
+    COURIER.hipR.rotation.x  = 1.1;
+    COURIER.legL.knee.rotation.x = -0.6;
+    COURIER.legR.knee.rotation.x = -0.3;
+    COURIER.shoulderL.rotation.x = 1.6;
+    COURIER.shoulderR.rotation.x = 1.6;
+    COURIER.armL.knee.rotation.x = -1.2;
+    COURIER.armR.knee.rotation.x = -1.2;
+    return;
+  }
+
+  // vault pose — hand plant
+  if(PlayerState.vaulting){
+    const t = PlayerState.vaultT / 0.55;
+    const curve = Math.sin(t*Math.PI);
+    COURIER.pivot.rotation.x = -0.5 - 0.5*curve;
+    COURIER.hips.position.y = 0.95 + 0.5*curve;
+    // one arm plants forward
+    COURIER.shoulderL.rotation.x = -1.8 + 0.6*curve;
+    COURIER.shoulderR.rotation.x = -0.4;
+    COURIER.armL.knee.rotation.x = -0.6*(1-curve);
+    COURIER.armR.knee.rotation.x = -0.6;
+    // legs tuck
+    COURIER.hipL.rotation.x = 1.0*curve;
+    COURIER.hipR.rotation.x = 1.3*curve;
+    COURIER.legL.knee.rotation.x = -1.3*curve;
+    COURIER.legR.knee.rotation.x = -1.3*curve;
+    return;
+  }
+
+  // airborne (jump)
+  if(PlayerState.airborne){
+    const rising = PlayerState.vy > 0;
+    const tuck = rising ? 1.0 : 0.6;
+    COURIER.hipL.rotation.x = 0.9*tuck;
+    COURIER.hipR.rotation.x = 0.7*tuck;
+    COURIER.legL.knee.rotation.x = -1.3*tuck;
+    COURIER.legR.knee.rotation.x = -1.3*tuck;
+    COURIER.shoulderL.rotation.x = -1.1;
+    COURIER.shoulderR.rotation.x = -1.1;
+    COURIER.armL.knee.rotation.x = -0.8;
+    COURIER.armR.knee.rotation.x = -0.8;
+    COURIER.hips.position.y = 0.95 + 0.05*tuck;
+    return;
+  }
+
+  // run cycle — frame-rate independent
+  PlayerState.phase += dt * speed * 1.1;  // stride rate tied to speed
+  const p  = PlayerState.phase;
+  const legSwing   = Math.sin(p)*1.0;
+  const legSwing2  = Math.sin(p+Math.PI)*1.0;
+  const kneeCurveL = Math.max(0, -Math.cos(p));
+  const kneeCurveR = Math.max(0, -Math.cos(p+Math.PI));
+
+  COURIER.hipL.rotation.x = legSwing * 0.9;
+  COURIER.hipR.rotation.x = legSwing2 * 0.9;
+  COURIER.legL.knee.rotation.x = -kneeCurveR * 1.6 - (legSwing>0?0:0.4);
+  COURIER.legR.knee.rotation.x = -kneeCurveL * 1.6 - (legSwing2>0?0:0.4);
+
+  // arms opposite legs
+  const armSwL = Math.sin(p+Math.PI)*1.0;
+  const armSwR = Math.sin(p)*1.0;
+  COURIER.shoulderL.rotation.x = armSwL * 0.95;
+  COURIER.shoulderR.rotation.x = armSwR * 0.95;
+  COURIER.armL.knee.rotation.x = -0.9 - 0.35*Math.cos(p);
+  COURIER.armR.knee.rotation.x = -0.9 + 0.35*Math.cos(p);
+
+  // bob from footfalls
+  const bob = Math.abs(Math.sin(p))*0.08;
+  COURIER.hips.position.y = 0.95 - bob*0.5;
+  COURIER.spine.rotation.z = Math.sin(p)*0.05;
+
+  // footfall sfx
+  const foot = Math.sin(p) > 0 ? 1 : -1;
+  if(foot !== PlayerState.lastStepFoot){
+    PlayerState.lastStepFoot = foot;
+    if(speed > 2) sfx('step');
+  }
+}
+
+/* ================================================================
+   CAMERA
+================================================================ */
+const camTarget = new THREE.Vector3();
+function moveCamera(dt){
+  // chase camera: behind courier, slightly above
+  const px = PlayerState.laneX;
+  const py = PlayerState.y + 2.1;
+  const pz = -PlayerState.z;
+
+  let cx = px * 0.55;
+  let cy = py + 2.2;
+  let cz = pz + 7.5;
+
+  if(PlayerState.won){
+    const t = PlayerState.winT;
+    // 0..1.2s: behind courier, both courier + beacon in frame (lower angle, close)
+    // 1.2..3s: camera lifts and pulls back for the wave spread
+    // 3s+: wide aerial view of city
+    if(t < 1.2){
+      cx = px*0.4;
+      cy = py + 2.6;
+      cz = pz + 7.5;
+    } else if(t < 3.0){
+      const k = (t-1.2)/1.8;
+      cx = THREE.MathUtils.lerp(px*0.4, -12, k);
+      cy = THREE.MathUtils.lerp(py+2.6, 22, k);
+      cz = THREE.MathUtils.lerp(pz+7.5, pz+22, k);
+    } else {
+      cx = -12; cy = 22; cz = pz + 22;
+    }
+  }
+
+  camera.position.x += (cx - camera.position.x) * Math.min(1, dt*5.5);
+  camera.position.y += (cy - camera.position.y) * Math.min(1, dt*5.5);
+  camera.position.z += (cz - camera.position.z) * Math.min(1, dt*5.5);
+
+  if(PlayerState.won){
+    // look at beacon orb
+    camTarget.set(0, 14, -(COURSE_LEN+6));
+  } else {
+    camTarget.set(px*0.2, py + 0.4, pz - 12);
+  }
+  camera.lookAt(camTarget);
+}
+
+/* ================================================================
+   WORLD AMBIENT ANIMATION
+================================================================ */
+let airshipT = 0;
+function animateWorld(dt){
+  airshipT += dt;
+  if(Airship){
+    // drift in a slow arc, following the player's forward progress
+    const z = -PlayerState.z; // roughly follow where the player is
+    Airship.position.x = -45 + Math.sin(airshipT*0.07)*12;
+    Airship.position.y = 36 + Math.sin(airshipT*0.12)*1.5;
+    Airship.position.z = Math.max(-520, z - 95 - Math.cos(airshipT*0.04)*14);
+    Airship.rotation.y = 0.3 + Math.sin(airshipT*0.07)*0.15;
+    // strobe blink
+    const blink = Math.sin(airshipT*4) > 0.9 ? 1.0 : 0.15;
+    if(Airship.strobe) Airship.strobe.material.opacity = blink;
+    // searchlight slow sweep
+    if(Airship.search) Airship.search.rotation.y = airshipT*0.5;
+    if(Airship.light) Airship.light.intensity = 1.0 + blink*0.6;
+  }
+  plumes.forEach((p,i)=>{
+    p.position.y += Math.sin(airshipT*0.5 + i)*0.004;
+    p.rotation.y += dt*0.1;
+  });
+
+  // move follow lights
+  if(COURIER.root){
+    rim.position.set(COURIER.root.position.x, COURIER.root.position.y+3.2, COURIER.root.position.z+1.0);
+    cellLight.position.set(COURIER.root.position.x, COURIER.root.position.y+1.3, COURIER.root.position.z-0.3);
+  }
+}
+
+/* ================================================================
+   VICTORY SEQUENCE
+================================================================ */
+// list of all window emissive materials in city — set at build
+const CITY_WINDOWS = [];
+// capture all windows for later illumination wave. We'll rebuild indices:
+function registerCityWindows(){
+  world.traverse(obj=>{
+    if(obj.isMesh && obj.material && obj.material.color && obj.material.isMeshBasicMaterial){
+      const c = obj.material.color;
+      if((c.r>0.7 && c.g>0.6) || (c.b>0.7)){ // the lit ones (yellowish or blueish)
+        CITY_WINDOWS.push({mesh:obj, baseColor:c.clone(), lit:true});
+      }
+    }
+  });
+  // additionally create hundreds of currently DARK windows that light up during the wave
+  const darkMat = new THREE.MeshBasicMaterial({color:0x0b0e13});
+  world.traverse(obj=>{
+    // skip
+  });
+}
+
+// We'll instead pre-generate a lot of dark windows and let the wave light them
+const DARK_WINDOWS = [];
+function sprinkleDarkWindows(){
+  const mat = (color)=> new THREE.MeshBasicMaterial({color, transparent:true, opacity:1.0});
+  // scan building bounding boxes already in scene — simpler: sprinkle along both sides of the course
+  const total = COURSE_LEN + END_PAD;
+  for(let s=-1;s<=1;s+=2){
+    for(let z=-START_PAD; z<total+20; z+=2+Math.random()*2){
+      for(let row=0; row<12; row++){
+        if(Math.random()<0.55) continue;
+        const h = 2 + row*4 + Math.random()*2;
+        const x = s*(ROOF_WIDTH/2 + 6 + Math.random()*55);
+        const c = Math.random()<0.25 ? 0xaedcff : 0xffd98a;
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.65), mat(0x0c111a));
+        m.position.set(x, h, -z);
+        m.rotation.y = s<0 ? Math.PI/2 : -Math.PI/2;
+        world.add(m);
+        DARK_WINDOWS.push({mesh:m, color:c, originZ:z, lit:false, delay:(z+Math.abs(x))*0.01});
+      }
+    }
+  }
+}
+
+function victorySequence(dt){
+  const t = PlayerState.winT;
+
+  // 0..1.2s: beacon charging — orb brightens from dim blue to warm gold
+  if(t < 1.2){
+    const k = t/1.2;
+    BEACON.orbMat.emissiveIntensity = 0.5 + k*7.0;
+    const col = new THREE.Color().setHSL(0.6 - k*0.46, 0.9, 0.3 + k*0.5);
+    BEACON.orbMat.emissive.copy(col);
+    BEACON.orbMat.color.copy(col);
+    BEACON.halo.material.opacity = Math.min(1, k*1.2);
+    BEACON.halo.scale.setScalar(1 + k*0.9);
+    BEACON.light.intensity = k*2.0;
+    BEACON.light.color.copy(col);
+  }
+
+  // 1.2s — IGNITION
+  if(t >= 1.2 && !PlayerState.beaconIgnited){
+    PlayerState.beaconIgnited = true;
+    BEACON.light.intensity = 10.0;
+    BEACON.light.distance = 400;
+    BEACON.light.color.setHex(0xffe08a);
+    BEACON.orbMat.color.setHex(0xfff2b8);
+    BEACON.orbMat.emissive.setHex(0xfff2b8);
+    BEACON.orbMat.emissiveIntensity = 10.0;
+    LIGHT_WAVE.visible = true;
+    LIGHT_WAVE.scale.setScalar(2);
+    LIGHT_WAVE.material.opacity = 0.9;
+    FLASH_SPHERE.visible = true;
+    FLASH_SPHERE.scale.setScalar(6);
+    FLASH_SPHERE.material.opacity = 1.0;
+    renderer.toneMappingExposure = 2.4;
+    sfx('beacon');
+  }
+
+  if(PlayerState.beaconIgnited){
+    const wt = t - 1.2;
+    const radius = 2 + wt * 90;   // expanding light wave
+    LIGHT_WAVE.scale.setScalar(radius);
+    LIGHT_WAVE.material.opacity = Math.max(0, 0.55 - wt*0.11);
+    // inner flash dies quickly
+    FLASH_SPHERE.scale.setScalar(6 + wt*18);
+    FLASH_SPHERE.material.opacity = Math.max(0, 1.0 - wt*1.6);
+
+    // exposure settles after the flash
+    renderer.toneMappingExposure = 1.0 + Math.max(0, 1.4 - wt*2.0);
+
+    BEACON.light.intensity = 10.0 + Math.sin(wt*5)*1.6;
+    BEACON.orbMat.emissiveIntensity = 6.0 + Math.sin(wt*8)*1.0;
+
+    // illuminate windows as wave passes them
+    const bx = 0, by = 16.5, bz = -(COURSE_LEN+10);
+    for(let i=0;i<DARK_WINDOWS.length;i++){
+      const w = DARK_WINDOWS[i];
+      if(w.lit) continue;
+      const dx = w.mesh.position.x - bx;
+      const dz = w.mesh.position.z - bz;
+      const dy = w.mesh.position.y - by;
+      const d = Math.sqrt(dx*dx+dz*dz+dy*dy);
+      if(d < radius){
+        w.lit = true;
+        w.mesh.material = new THREE.MeshBasicMaterial({color:w.color});
+      }
+    }
+  }
+
+  // reveal result panel after 4.5s
+  if(t >= 4.5 && !UI.victory.classList.contains('on')){
+    const secs = PlayerState.finalTime || 0;
+    UI.vtime.textContent = secs.toFixed(2) + ' S';
+    showOverlay('victory');
+    renderer.toneMappingExposure = 1.0;
+  }
+}
+
+/* ================================================================
+   RENDER
+================================================================ */
+function render(){
+  renderer.render(scene, camera);
+}
+
+/* ================================================================
+   INIT
+================================================================ */
+function init(){
+  makeCourier();
+  buildFixedCourse();
+  buildCity();
+  sprinkleDarkWindows();
+
+  // place courier at start
+  COURIER.root.position.set(0,0,0);
+
+  // initial camera
+  camera.position.set(0, 4.2, 7.5);
+  camera.lookAt(0,1,-12);
+
+  resize();
+  requestAnimationFrame((t)=>{ lastT = t; loop(t); });
+}
+
+init();
+
+</script>
+</body>
+</html>

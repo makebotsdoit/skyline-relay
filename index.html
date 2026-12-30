@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Skyline Relay: one prompt, 8 versions of Claude Opus</title>
+<meta name="description" content="Eight versions of Claude Opus built the same 3D parkour game from one prompt. Pick a version and play it in your browser.">
+<meta property="og:title" content="One prompt. 8 versions of Claude Opus. Pick a game.">
+<meta property="og:description" content="Seven work. One never loaded.">
+<meta property="og:image" content="https://makebotsdoit.github.io/skyline-relay/cover.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+@font-face{font-family:"Archivo Black";src:url(fonts/archivo-black.woff2) format("woff2");font-display:swap}
+*{box-sizing:border-box;margin:0}
+body{background:#10151C;color:#F4F7F6;font:17px/1.45 -apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+main,footer{max-width:1360px;margin:auto;padding:0 clamp(16px,4vw,48px)}
+header{padding:clamp(32px,6vw,72px) 0 32px}
+h1,h2{font-family:"Archivo Black",Arial,sans-serif;font-weight:400;line-height:1.02}
+h1{font-size:clamp(38px,6.4vw,84px);letter-spacing:-.02em}
+h1 em{font-style:normal;color:#FFD600}
+header p{max-width:40em;margin-top:18px;color:#C9D0D3}
+.keys{margin-top:14px}
+kbd{font:600 14px ui-monospace,Menlo,Consolas,monospace;color:#F4F7F6;border:1px solid #5A646C;border-radius:4px;padding:2px 7px}
+.phone{display:none;color:#FFD600;font-weight:700}
+@media (hover:none) and (pointer:coarse){.phone{display:block}}
+ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.card a{display:flex;flex-direction:column;height:100%;background:#1A2129;color:inherit;text-decoration:none;outline:2px solid transparent;outline-offset:0}
+.card a:hover,.card a:focus-visible{outline-color:#FFD600}
+.card img{display:block;width:100%;height:auto}
+.info{display:flex;flex-direction:column;gap:8px;padding:16px;flex:1}
+h2{font-size:24px}
+.info p{color:#C9D0D3;font-size:15px}
+.meta{display:flex;flex-wrap:wrap;gap:4px 14px;font:14px ui-monospace,Menlo,Consolas,monospace!important;color:#A6B0B5!important;margin-top:auto}
+.play{display:flex;align-items:center;gap:8px;color:#FFD600;font-weight:700}
+.play svg{width:18px}
+.big{grid-column:span 2;grid-row:span 2}
+.big img{flex:1 1 0;min-height:0;object-fit:cover}.big .info{flex:none}
+.big h2{font-size:40px}.big .info p{font-size:18px}
+.big .play{align-self:flex-start;background:#FFD600;color:#10151C;padding:12px 22px;font-size:19px}
+.receipt{background:#FFD600;color:#10151C;padding:22px 20px;font:600 15px/1.7 ui-monospace,Menlo,Consolas,monospace;display:flex;flex-direction:column;justify-content:center}
+.receipt div{display:flex;justify-content:space-between;gap:10px}
+.receipt hr{border:0;border-top:2px dashed #10151C;margin:10px 0}
+.receipt small{font-size:13px;line-height:1.4}
+footer{padding-top:36px;padding-bottom:56px;color:#A6B0B5;font-size:15px}
+footer p{max-width:60em}footer p+p{margin-top:8px}
+a{color:#FFD600}
+@media (max-width:1000px){ul{grid-template-columns:repeat(2,minmax(0,1fr))}.big{grid-row:auto}.big img{flex:none}}
+@media (max-width:560px){ul{grid-template-columns:1fr}.big{grid-column:auto}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>One prompt. Eight Opuses. <em>Pick a game.</em></h1>
+<p>I gave eight versions of Claude Opus the exact same prompt: build Skyline Relay, a 3D rooftop parkour game. I didn't edit their code. Seven work. Can you finish all 360 meters?</p>
+<p class="phone">You need a computer with a keyboard. There are no touch controls.</p>
+<p class="keys"><kbd>Space</kbd> start, jump &nbsp; <kbd>A</kbd> <kbd>D</kbd> change lane &nbsp; <kbd>S</kbd> slide &nbsp; <kbd>R</kbd> restart. Use your browser's Back button to pick another game.</p>
+</header>
+<ul>
+<li class="card big"><a href="opus-5.6/">
+<img src="img/opus-5.6.jpg" width="1280" height="720" alt="Opus 5.6 version of the game">
+<div class="info"><h2>Opus 5.6</h2><p>Sunset, a scarf and one flying whale.</p>
+<p class="meta"><span>Dec 2026</span><span>39m 39s</span><span>$8.69</span></p><span class="play">Play <svg viewBox="165 250 461 360" aria-hidden="true"><path d="M580 250V450H320" fill="none" stroke="currentColor" stroke-width="92"/><path d="M345 290V610L165 450Z" fill="currentColor"/></svg></span></div></a></li>
+<li class="card"><a href="opus-5.5/">
+<img src="img/opus-5.5.jpg" width="800" height="450" alt="Opus 5.5 version of the game">
+<div class="info"><h2>Opus 5.5</h2><p>A pink city, and people with lanterns on the roofs.</p>
+<p class="meta"><span>Sep 2026</span><span>38m 47s</span><span>$12.44</span></p><span class="play">Play <svg viewBox="165 250 461 360" aria-hidden="true"><path d="M580 250V450H320" fill="none" stroke="currentColor" stroke-width="92"/><path d="M345 290V610L165 450Z" fill="currentColor"/></svg></span></div></a></li>
+<li class="card"><a href="opus-5/">
+<img src="img/opus-5.jpg" width="800" height="450" alt="Opus 5 version of the game">
+<div class="info"><h2>Opus 5</h2><p>Took the longest and cost the most.</p>
+<p class="meta"><span>Jul 2026</span><span>63m 09s</span><span>$26.14</span></p><span class="play">Play <svg viewBox="165 250 461 360" aria-hidden="true"><path d="M580 250V450H320" fill="none" stroke="currentColor" stroke-width="92"/><path d="M345 290V610L165 450Z" fill="currentColor"/></svg></span></div></a></li>
+<li class="card"><a href="opus-4.8/">
+<img src="img/opus-4.8.jpg" width="800" height="450" alt="Opus 4.8 version of the game">
+<div class="info"><h2>Opus 4.8</h2><p>The courier runs backwards the whole way.</p>
+<p class="meta"><span>May 2026</span><span>25m 35s</span><span>$8.90</span></p><span class="play">Play <svg viewBox="165 250 461 360" aria-hidden="true"><path d="M580 250V450H320" fill="none" stroke="currentColor" stroke-width="92"/><path d="M345 290V610L165 450Z" fill="currentColor"/></svg></span></div></a></li>
+<li class="card"><a href="opus-4.7/">
+<img src="img/opus-4.7.jpg" width="800" height="450" alt="Opus 4.7 version of the game">
+<div class="info"><h2>Opus 4.7</h2><p>You can run right over the first gap.</p>
+<p class="meta"><span>Apr 2026</span><span>24m 22s</span><span>$12.54</span></p><span class="play">Play <svg viewBox="165 250 461 360" aria-hidden="true"><path d="M580 250V450H320" fill="none" stroke="currentColor" stroke-width="92"/><path d="M345 290V610L165 450Z" fill="currentColor"/></svg></span></div></a></li>
+<li class="card"><a href="opus-4.6/">
+<img src="img/opus-4.6.jpg" width="800" height="450" alt="Opus 4.6 version of the game">
+<div class="info"><h2>Opus 4.6</h2><p>Steering is mirrored: A goes right.</p>
+<p class="meta"><span>Feb 2026</span><span>19m 50s</span><span>$8.86</span></p><span class="play">Play <svg viewBox="165 250 461 360" aria-hidden="true"><path d="M580 250V450H320" fill="none" stroke="currentColor" stroke-width="92"/><path d="M345 290V610L165 450Z" fill="currentColor"/></svg></span></div></a></li>
+<li class="card"><a href="opus-4.5/">
+<img src="img/opus-4.5.jpg" width="800" height="450" alt="Opus 4.5 version of the game">
+<div class="info"><h2>Opus 4.5</h2><p>Very dark. Steering is mirrored too.</p>
+<p class="meta"><span>Nov 2025</span><span>24m 07s</span><span>$13.87</span></p><span class="play">Play <svg viewBox="165 250 461 360" aria-hidden="true"><path d="M580 250V450H320" fill="none" stroke="currentColor" stroke-width="92"/><path d="M345 290V610L165 450Z" fill="currentColor"/></svg></span></div></a></li>
+<li class="card"><a href="opus-3/">
+<img src="img/opus-3.jpg" width="800" height="450" alt="Opus 3 version of the game">
+<div class="info"><h2>Opus 3</h2><p>Never loaded. It is still trying.</p>
+<p class="meta"><span>Mar 2024</span><span>about 9m</span><span>unknown</span></p><span class="play">Watch it load <svg viewBox="165 250 461 360" aria-hidden="true"><path d="M580 250V450H320" fill="none" stroke="currentColor" stroke-width="92"/><path d="M345 290V610L165 450Z" fill="currentColor"/></svg></span></div></a></li>
+<li class="receipt"><div><span>WORKING GAMES</span><span>7</span></div><div><span>BUILD TIME</span><span>3H 55M</span></div><div><span>STILL LOADING</span><span>1</span></div><hr><div><span>EST. API COST</span><span>$91.44</span></div><hr><small>For the 7 working games. Estimated at API rates, one try each.</small></li>
+</ul>
+</main>
+<footer>
+<p>From the video “I Made the Same Game With 8 Versions of Claude Opus” on <a href="https://www.youtube.com/@MakeBotsDoIt">Make Bots Do It</a>. Read <a href="prompt.txt">the full prompt</a> or <a href="https://github.com/makebotsdoit/skyline-relay">get the code</a>.</p>
+<p>Best in desktop Chrome. Opus 5.5 and 5.6 need a decent graphics card. This is an independent experiment, not an Anthropic product.</p>
+</footer>
+</body>
+</html>

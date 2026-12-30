@@ -1,0 +1,1644 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SKYLINE RELAY</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    overflow: hidden;
+    background: #0a0a12;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+}
+#game-container { width: 100vw; height: 100vh; position: relative; }
+canvas { display: block; }
+#ui {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+    color: #fff;
+}
+#distance {
+    position: absolute;
+    top: 20px; right: 30px;
+    font-size: 32px;
+    font-weight: 300;
+    letter-spacing: 2px;
+    text-shadow: 0 0 20px rgba(255,180,100,0.5);
+}
+#distance span { font-weight: 600; }
+#controls-hint {
+    position: absolute;
+    bottom: 30px; left: 50%;
+    transform: translateX(-50%);
+    font-size: 14px;
+    opacity: 0.7;
+    text-align: center;
+    line-height: 1.6;
+}
+#start-screen, #fail-screen, #victory-screen {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    background: rgba(10,10,18,0.85);
+    pointer-events: auto;
+}
+#start-screen h1, #victory-screen h1 {
+    font-size: 72px;
+    font-weight: 200;
+    letter-spacing: 12px;
+    margin-bottom: 10px;
+    text-transform: uppercase;
+}
+#start-screen h2 {
+    font-size: 18px;
+    font-weight: 300;
+    letter-spacing: 4px;
+    opacity: 0.6;
+    margin-bottom: 60px;
+}
+#start-screen .prompt, #fail-screen .prompt, #victory-screen .prompt {
+    font-size: 20px;
+    letter-spacing: 3px;
+    animation: pulse 2s infinite;
+}
+@keyframes pulse {
+    0%, 100% { opacity: 0.5; }
+    50% { opacity: 1; }
+}
+#fail-screen h1 {
+    font-size: 48px;
+    font-weight: 300;
+    letter-spacing: 8px;
+    color: #ff6b6b;
+    margin-bottom: 20px;
+}
+#fail-screen .reason {
+    font-size: 16px;
+    opacity: 0.6;
+    margin-bottom: 40px;
+}
+#victory-screen h1 {
+    color: #ffd700;
+    text-shadow: 0 0 40px rgba(255,215,0,0.5);
+}
+#victory-screen .time {
+    font-size: 48px;
+    font-weight: 200;
+    margin: 20px 0 40px;
+}
+#victory-screen .endless-hint {
+    margin-top: 30px;
+    font-size: 14px;
+    opacity: 0.5;
+}
+#endless-ui {
+    position: absolute;
+    top: 20px; left: 30px;
+    display: none;
+}
+#endless-ui .best {
+    font-size: 14px;
+    opacity: 0.6;
+    margin-top: 5px;
+}
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div id="game-container">
+    <div id="ui">
+        <div id="distance"><span>0</span> m</div>
+        <div id="endless-ui">
+            <div class="best">BEST: <span id="best-distance">0</span> m</div>
+        </div>
+        <div id="controls-hint">
+            A/D or ←/→ to change lanes<br>
+            SPACE to jump or vault · S/↓ to slide<br>
+            R to restart
+        </div>
+        <div id="start-screen">
+            <h1>SKYLINE RELAY</h1>
+            <h2>The Last Power Cell</h2>
+            <p class="prompt">PRESS SPACE TO RUN</p>
+        </div>
+        <div id="fail-screen" class="hidden">
+            <h1>SIGNAL LOST</h1>
+            <p class="reason" id="fail-reason">You fell into the darkness</p>
+            <p class="prompt">PRESS SPACE TO RETRY</p>
+        </div>
+        <div id="victory-screen" class="hidden">
+            <h1>CITY RESTORED</h1>
+            <p class="time" id="finish-time">0.00s</p>
+            <p class="prompt">PRESS SPACE TO REPLAY</p>
+            <p class="endless-hint">Press E for Endless Night</p>
+        </div>
+    </div>
+</div>
+<script src="./three.min.js"></script>
+<script>
+(function() {
+    'use strict';
+
+    // Expose game API for testing
+    const game = window.SKYLINE = {};
+
+    // Audio context
+    let audioCtx = null;
+    function initAudio() {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+
+    function playSound(type) {
+        if (!audioCtx) return;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        const now = audioCtx.currentTime;
+
+        switch(type) {
+            case 'jump':
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(300, now);
+                osc.frequency.exponentialRampToValueAtTime(600, now + 0.1);
+                gain.gain.setValueAtTime(0.15, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
+                osc.start(now);
+                osc.stop(now + 0.15);
+                break;
+            case 'land':
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(150, now);
+                osc.frequency.exponentialRampToValueAtTime(60, now + 0.1);
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.12);
+                osc.start(now);
+                osc.stop(now + 0.12);
+                break;
+            case 'slide':
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(80, now);
+                gain.gain.setValueAtTime(0.08, now);
+                gain.gain.linearRampToValueAtTime(0.01, now + 0.3);
+                osc.start(now);
+                osc.stop(now + 0.3);
+                break;
+            case 'vault':
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(400, now);
+                osc.frequency.exponentialRampToValueAtTime(800, now + 0.08);
+                osc.frequency.exponentialRampToValueAtTime(500, now + 0.15);
+                gain.gain.setValueAtTime(0.12, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+                osc.start(now);
+                osc.stop(now + 0.2);
+                break;
+            case 'fail':
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(200, now);
+                osc.frequency.exponentialRampToValueAtTime(50, now + 0.5);
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.6);
+                osc.start(now);
+                osc.stop(now + 0.6);
+                break;
+            case 'victory':
+                for (let i = 0; i < 5; i++) {
+                    const o = audioCtx.createOscillator();
+                    const g = audioCtx.createGain();
+                    o.connect(g);
+                    g.connect(audioCtx.destination);
+                    o.type = 'sine';
+                    const freq = [523, 659, 784, 1047, 1319][i];
+                    o.frequency.setValueAtTime(freq, now + i * 0.1);
+                    g.gain.setValueAtTime(0.1, now + i * 0.1);
+                    g.gain.exponentialRampToValueAtTime(0.01, now + i * 0.1 + 0.5);
+                    o.start(now + i * 0.1);
+                    o.stop(now + i * 0.1 + 0.5);
+                }
+                break;
+            case 'footstep':
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(100 + Math.random() * 20, now);
+                gain.gain.setValueAtTime(0.03, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+                osc.start(now);
+                osc.stop(now + 0.05);
+                break;
+        }
+    }
+
+    // Game state
+    const LANE_WIDTH = 3;
+    const BASE_SPEED = 8;
+    const JUMP_VELOCITY = 15; // Gives ~9m forward travel at 8m/s
+    const GRAVITY = 26;
+    const SLIDE_DURATION = 0.7;
+    const VAULT_DURATION = 0.5;
+
+    let gameState = 'ready'; // ready, running, failed, victory, victorySequence, endless
+    let distance = 0;
+    let currentLane = 1; // 0=left, 1=center, 2=right
+    let targetLane = 1;
+    let playerY = 0;
+    let velocityY = 0;
+    let isGrounded = true;
+    let isSliding = false;
+    let isVaulting = false;
+    let slideTimer = 0;
+    let vaultTimer = 0;
+    let runTime = 0;
+    let finishTime = 0;
+    let victoryTimer = 0;
+    let currentSpeed = BASE_SPEED;
+    let bestEndlessDistance = 0;
+    let isFalling = false;
+    let fallVelocity = 0;
+    let runCycle = 0;
+    let lastFootstep = 0;
+
+    // Expose getters/setters for testing
+    Object.defineProperties(game, {
+        state: { get: () => gameState, set: v => gameState = v },
+        distance: { get: () => distance },
+        lane: { get: () => currentLane, set: v => { currentLane = v; targetLane = v; } },
+        targetLane: { get: () => targetLane, set: v => targetLane = v },
+        jump: { value: () => { if (isGrounded && !isSliding && !isVaulting) { velocityY = JUMP_VELOCITY; isGrounded = false; } } },
+        slide: { value: () => { if (isGrounded && !isSliding) { isSliding = true; slideTimer = SLIDE_DURATION; } } },
+        vault: { value: () => { if (isGrounded && !isVaulting) { isVaulting = true; vaultTimer = VAULT_DURATION; } } },
+        reset: { value: () => document.dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyR'})) },
+        start: { value: () => document.dispatchEvent(new KeyboardEvent('keydown', {code: 'Space'})) }
+    });
+
+    // Three.js setup
+    const container = document.getElementById('game-container');
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x0a0a1a, 0.012);
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 500);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.insertBefore(renderer.domElement, document.getElementById('ui'));
+
+    // Lighting
+    const ambientLight = new THREE.AmbientLight(0x1a1a2e, 0.4);
+    scene.add(ambientLight);
+
+    const moonLight = new THREE.DirectionalLight(0x4466aa, 0.6);
+    moonLight.position.set(-50, 80, -30);
+    moonLight.castShadow = true;
+    moonLight.shadow.mapSize.width = 2048;
+    moonLight.shadow.mapSize.height = 2048;
+    moonLight.shadow.camera.near = 10;
+    moonLight.shadow.camera.far = 200;
+    moonLight.shadow.camera.left = -50;
+    moonLight.shadow.camera.right = 50;
+    moonLight.shadow.camera.top = 50;
+    moonLight.shadow.camera.bottom = -50;
+    scene.add(moonLight);
+
+    const rimLight = new THREE.DirectionalLight(0xff6633, 0.3);
+    rimLight.position.set(30, 20, -50);
+    scene.add(rimLight);
+
+    // Create courier (articulated human figure)
+    const courierGroup = new THREE.Group();
+    const courierParts = {};
+
+    function createCourier() {
+        const skinMat = new THREE.MeshStandardMaterial({ color: 0x2a2a3a, roughness: 0.7 });
+        const suitMat = new THREE.MeshStandardMaterial({ color: 0x1a1a2a, roughness: 0.5 });
+        const accentMat = new THREE.MeshStandardMaterial({ color: 0xff6633, roughness: 0.4, emissive: 0xff4400, emissiveIntensity: 0.3 });
+        const glowMat = new THREE.MeshStandardMaterial({ color: 0x00ffaa, emissive: 0x00ff88, emissiveIntensity: 0.8 });
+
+        // Torso
+        const torsoGeo = new THREE.BoxGeometry(0.45, 0.55, 0.25);
+        const torso = new THREE.Mesh(torsoGeo, suitMat);
+        torso.position.y = 1.1;
+        torso.castShadow = true;
+        courierParts.torso = torso;
+        courierGroup.add(torso);
+
+        // Chest detail
+        const chestGeo = new THREE.BoxGeometry(0.35, 0.15, 0.08);
+        const chest = new THREE.Mesh(chestGeo, accentMat);
+        chest.position.set(0, 1.25, 0.15);
+        courierGroup.add(chest);
+
+        // Power cell backpack (glowing)
+        const packGeo = new THREE.BoxGeometry(0.3, 0.35, 0.15);
+        const pack = new THREE.Mesh(packGeo, suitMat);
+        pack.position.set(0, 1.15, -0.2);
+        pack.castShadow = true;
+        courierGroup.add(pack);
+
+        const cellGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.25, 8);
+        const cell = new THREE.Mesh(cellGeo, glowMat);
+        cell.position.set(0, 1.2, -0.28);
+        cell.rotation.x = Math.PI / 2;
+        courierParts.powerCell = cell;
+        courierGroup.add(cell);
+
+        // Add point light for power cell glow
+        const cellLight = new THREE.PointLight(0x00ffaa, 0.5, 3);
+        cellLight.position.copy(cell.position);
+        courierParts.cellLight = cellLight;
+        courierGroup.add(cellLight);
+
+        // Head
+        const headGeo = new THREE.BoxGeometry(0.22, 0.26, 0.22);
+        const head = new THREE.Mesh(headGeo, skinMat);
+        head.position.y = 1.55;
+        head.castShadow = true;
+        courierParts.head = head;
+        courierGroup.add(head);
+
+        // Visor
+        const visorGeo = new THREE.BoxGeometry(0.24, 0.08, 0.1);
+        const visor = new THREE.Mesh(visorGeo, accentMat);
+        visor.position.set(0, 1.55, 0.12);
+        courierGroup.add(visor);
+
+        // Hips
+        const hipsGeo = new THREE.BoxGeometry(0.4, 0.15, 0.2);
+        const hips = new THREE.Mesh(hipsGeo, suitMat);
+        hips.position.y = 0.78;
+        hips.castShadow = true;
+        courierParts.hips = hips;
+        courierGroup.add(hips);
+
+        // Arms
+        function createArm(side) {
+            const armGroup = new THREE.Group();
+
+            // Shoulder
+            const shoulderGeo = new THREE.SphereGeometry(0.08, 8, 8);
+            const shoulder = new THREE.Mesh(shoulderGeo, suitMat);
+            armGroup.add(shoulder);
+
+            // Upper arm
+            const upperArmGeo = new THREE.BoxGeometry(0.1, 0.28, 0.1);
+            const upperArm = new THREE.Mesh(upperArmGeo, suitMat);
+            upperArm.position.y = -0.16;
+            upperArm.castShadow = true;
+            armGroup.add(upperArm);
+
+            // Elbow pivot
+            const elbowPivot = new THREE.Group();
+            elbowPivot.position.y = -0.3;
+            armGroup.add(elbowPivot);
+
+            // Lower arm
+            const lowerArmGeo = new THREE.BoxGeometry(0.08, 0.26, 0.08);
+            const lowerArm = new THREE.Mesh(lowerArmGeo, skinMat);
+            lowerArm.position.y = -0.14;
+            lowerArm.castShadow = true;
+            elbowPivot.add(lowerArm);
+
+            // Hand
+            const handGeo = new THREE.BoxGeometry(0.07, 0.1, 0.05);
+            const hand = new THREE.Mesh(handGeo, skinMat);
+            hand.position.y = -0.3;
+            elbowPivot.add(hand);
+
+            armGroup.position.set(side * 0.3, 1.3, 0);
+
+            return { group: armGroup, elbow: elbowPivot };
+        }
+
+        const leftArm = createArm(-1);
+        const rightArm = createArm(1);
+        courierParts.leftArm = leftArm;
+        courierParts.rightArm = rightArm;
+        courierGroup.add(leftArm.group);
+        courierGroup.add(rightArm.group);
+
+        // Legs
+        function createLeg(side) {
+            const legGroup = new THREE.Group();
+
+            // Hip joint
+            const hipGeo = new THREE.SphereGeometry(0.08, 8, 8);
+            const hip = new THREE.Mesh(hipGeo, suitMat);
+            legGroup.add(hip);
+
+            // Upper leg
+            const upperLegGeo = new THREE.BoxGeometry(0.12, 0.35, 0.12);
+            const upperLeg = new THREE.Mesh(upperLegGeo, suitMat);
+            upperLeg.position.y = -0.2;
+            upperLeg.castShadow = true;
+            legGroup.add(upperLeg);
+
+            // Knee pivot
+            const kneePivot = new THREE.Group();
+            kneePivot.position.y = -0.38;
+            legGroup.add(kneePivot);
+
+            // Lower leg
+            const lowerLegGeo = new THREE.BoxGeometry(0.1, 0.35, 0.1);
+            const lowerLeg = new THREE.Mesh(lowerLegGeo, suitMat);
+            lowerLeg.position.y = -0.18;
+            lowerLeg.castShadow = true;
+            kneePivot.add(lowerLeg);
+
+            // Foot
+            const footGeo = new THREE.BoxGeometry(0.1, 0.06, 0.18);
+            const foot = new THREE.Mesh(footGeo, accentMat);
+            foot.position.set(0, -0.36, 0.03);
+            kneePivot.add(foot);
+
+            legGroup.position.set(side * 0.12, 0.72, 0);
+
+            return { group: legGroup, knee: kneePivot };
+        }
+
+        const leftLeg = createLeg(-1);
+        const rightLeg = createLeg(1);
+        courierParts.leftLeg = leftLeg;
+        courierParts.rightLeg = rightLeg;
+        courierGroup.add(leftLeg.group);
+        courierGroup.add(rightLeg.group);
+
+        courierGroup.position.set(0, 0, 0);
+        scene.add(courierGroup);
+    }
+
+    // Animate courier
+    function animateCourier(dt) {
+        if (gameState === 'ready' || gameState === 'victory') {
+            // Idle pose
+            animateIdle(dt);
+            return;
+        }
+
+        if (isFalling) {
+            animateFall(dt);
+            return;
+        }
+
+        if (isVaulting) {
+            animateVault(dt);
+            return;
+        }
+
+        if (isSliding) {
+            animateSlide(dt);
+            return;
+        }
+
+        if (!isGrounded) {
+            animateJump(dt);
+            return;
+        }
+
+        // Running animation
+        runCycle += dt * currentSpeed * 0.8;
+        const phase = runCycle;
+
+        // Leg animation - proper running cycle
+        const legSwing = Math.sin(phase) * 0.7;
+        const kneeAngle = Math.max(0, Math.sin(phase + 0.5)) * 0.9;
+
+        courierParts.leftLeg.group.rotation.x = legSwing;
+        courierParts.leftLeg.knee.rotation.x = kneeAngle;
+
+        courierParts.rightLeg.group.rotation.x = -legSwing;
+        courierParts.rightLeg.knee.rotation.x = Math.max(0, Math.sin(-phase + 0.5)) * 0.9;
+
+        // Arm animation - opposite to legs
+        const armSwing = Math.sin(phase) * 0.5;
+        courierParts.leftArm.group.rotation.x = -armSwing;
+        courierParts.leftArm.elbow.rotation.x = -0.5 - Math.max(0, -armSwing) * 0.5;
+
+        courierParts.rightArm.group.rotation.x = armSwing;
+        courierParts.rightArm.elbow.rotation.x = -0.5 - Math.max(0, armSwing) * 0.5;
+
+        // Body bob
+        courierParts.torso.position.y = 1.1 + Math.abs(Math.sin(phase * 2)) * 0.03;
+        courierParts.head.position.y = 1.55 + Math.abs(Math.sin(phase * 2)) * 0.02;
+
+        // Slight torso lean forward
+        courierParts.torso.rotation.x = 0.1;
+        courierParts.head.rotation.x = -0.05;
+
+        // Footstep sounds
+        if (Math.sin(phase) > 0.9 && Math.sin(lastFootstep) < 0.9) {
+            playSound('footstep');
+        }
+        lastFootstep = phase;
+    }
+
+    function animateIdle(dt) {
+        const idle = Date.now() * 0.001;
+
+        // Subtle breathing
+        courierParts.torso.position.y = 1.1 + Math.sin(idle * 1.5) * 0.01;
+        courierParts.torso.rotation.x = 0;
+
+        // Reset limbs
+        courierParts.leftLeg.group.rotation.x = 0;
+        courierParts.leftLeg.knee.rotation.x = 0;
+        courierParts.rightLeg.group.rotation.x = 0;
+        courierParts.rightLeg.knee.rotation.x = 0;
+
+        courierParts.leftArm.group.rotation.x = 0;
+        courierParts.leftArm.elbow.rotation.x = -0.3;
+        courierParts.rightArm.group.rotation.x = 0;
+        courierParts.rightArm.elbow.rotation.x = -0.3;
+
+        courierParts.head.position.y = 1.55;
+        courierParts.head.rotation.x = 0;
+    }
+
+    function animateJump(dt) {
+        // Tucked jump pose
+        const jumpPhase = velocityY > 0 ? 0.3 : 0.6;
+
+        courierParts.leftLeg.group.rotation.x = -0.4;
+        courierParts.leftLeg.knee.rotation.x = jumpPhase + 0.3;
+        courierParts.rightLeg.group.rotation.x = -0.3;
+        courierParts.rightLeg.knee.rotation.x = jumpPhase + 0.2;
+
+        courierParts.leftArm.group.rotation.x = -0.8;
+        courierParts.leftArm.elbow.rotation.x = -0.5;
+        courierParts.rightArm.group.rotation.x = -0.8;
+        courierParts.rightArm.elbow.rotation.x = -0.5;
+
+        courierParts.torso.rotation.x = 0.15;
+        courierParts.head.rotation.x = -0.1;
+    }
+
+    function animateSlide(dt) {
+        // Sliding pose - legs forward, leaning back
+        const slideProgress = 1 - (slideTimer / SLIDE_DURATION);
+
+        courierParts.leftLeg.group.rotation.x = 1.2;
+        courierParts.leftLeg.knee.rotation.x = 0.3;
+        courierParts.rightLeg.group.rotation.x = 1.0;
+        courierParts.rightLeg.knee.rotation.x = 0.5;
+
+        courierParts.leftArm.group.rotation.x = 0.3;
+        courierParts.leftArm.group.rotation.z = -0.5;
+        courierParts.leftArm.elbow.rotation.x = -0.3;
+        courierParts.rightArm.group.rotation.x = 0.3;
+        courierParts.rightArm.group.rotation.z = 0.5;
+        courierParts.rightArm.elbow.rotation.x = -0.3;
+
+        courierParts.torso.rotation.x = -0.6;
+        courierParts.head.rotation.x = 0.4;
+    }
+
+    function animateVault(dt) {
+        // Vault animation with hand plant
+        const vaultProgress = 1 - (vaultTimer / VAULT_DURATION);
+
+        if (vaultProgress < 0.3) {
+            // Approach and hand plant
+            courierParts.leftArm.group.rotation.x = -1.5;
+            courierParts.leftArm.elbow.rotation.x = 0;
+            courierParts.rightArm.group.rotation.x = -1.5;
+            courierParts.rightArm.elbow.rotation.x = 0;
+
+            courierParts.leftLeg.group.rotation.x = -0.3;
+            courierParts.rightLeg.group.rotation.x = -0.3;
+            courierParts.torso.rotation.x = 0.4;
+        } else if (vaultProgress < 0.7) {
+            // Over the rail
+            const overPhase = (vaultProgress - 0.3) / 0.4;
+            courierParts.leftLeg.group.rotation.x = -0.5 + overPhase * 2;
+            courierParts.leftLeg.knee.rotation.x = 0.8;
+            courierParts.rightLeg.group.rotation.x = -0.3 + overPhase * 1.8;
+            courierParts.rightLeg.knee.rotation.x = 0.6;
+
+            courierParts.torso.rotation.x = 0.4 - overPhase * 0.3;
+        } else {
+            // Landing
+            const landPhase = (vaultProgress - 0.7) / 0.3;
+            courierParts.leftLeg.group.rotation.x = 1.5 - landPhase * 1.5;
+            courierParts.leftLeg.knee.rotation.x = 0.8 - landPhase * 0.8;
+            courierParts.rightLeg.group.rotation.x = 1.5 - landPhase * 1.5;
+            courierParts.rightLeg.knee.rotation.x = 0.6 - landPhase * 0.6;
+
+            courierParts.leftArm.group.rotation.x = -1.5 + landPhase * 1.5;
+            courierParts.rightArm.group.rotation.x = -1.5 + landPhase * 1.5;
+        }
+    }
+
+    function animateFall(dt) {
+        // Flailing fall animation
+        const fallTime = Date.now() * 0.01;
+
+        courierParts.leftArm.group.rotation.x = Math.sin(fallTime) * 0.5 - 1;
+        courierParts.leftArm.group.rotation.z = Math.sin(fallTime * 1.3) * 0.3;
+        courierParts.rightArm.group.rotation.x = Math.sin(fallTime + 1) * 0.5 - 1;
+        courierParts.rightArm.group.rotation.z = Math.sin(fallTime * 1.3 + 1) * -0.3;
+
+        courierParts.leftLeg.group.rotation.x = Math.sin(fallTime * 0.8) * 0.3;
+        courierParts.rightLeg.group.rotation.x = Math.sin(fallTime * 0.8 + 1) * 0.3;
+
+        courierParts.torso.rotation.x = 0.3;
+        courierParts.torso.rotation.z = Math.sin(fallTime * 0.5) * 0.2;
+    }
+
+    // Create rooftop environment
+    const rooftops = [];
+    const buildings = [];
+    const hazards = [];
+    const cityLights = [];
+
+    // Fixed course hazards
+    const fixedHazards = [
+        { z: 48, type: 'barrier', openLane: 0 }, // LEFT open
+        { z: 96, type: 'gap', width: 4 },
+        { z: 152, type: 'beam' },
+        { z: 208, type: 'barrier', openLane: 2 }, // RIGHT open
+        { z: 264, type: 'gap', width: 5 },
+        { z: 288, type: 'beam' },
+        { z: 320, type: 'rail' },
+        { z: 360, type: 'finish' }
+    ];
+
+    // Endless mode hazards
+    let endlessHazards = [];
+    let nextEndlessZ = 400;
+
+    function createRooftop(z, length, hasGap = false, gapWidth = 0) {
+        const roofMat = new THREE.MeshStandardMaterial({
+            color: 0x1a1a2a,
+            roughness: 0.9,
+            metalness: 0.1
+        });
+
+        const edgeMat = new THREE.MeshStandardMaterial({
+            color: 0x2a2a3a,
+            roughness: 0.7
+        });
+
+        const roofWidth = LANE_WIDTH * 3 + 2;
+
+        if (hasGap) {
+            // Create two rooftops with gap between
+            const beforeLength = gapWidth;
+            const afterLength = length - gapWidth;
+
+            // Before gap
+            const beforeGeo = new THREE.BoxGeometry(roofWidth, 0.5, beforeLength);
+            const before = new THREE.Mesh(beforeGeo, roofMat);
+            before.position.set(0, -0.25, z - beforeLength/2);
+            before.receiveShadow = true;
+            scene.add(before);
+            rooftops.push({ mesh: before, start: z - beforeLength, end: z });
+
+            // Edge before gap
+            const edgeBeforeGeo = new THREE.BoxGeometry(roofWidth + 0.4, 0.3, 0.3);
+            const edgeBefore = new THREE.Mesh(edgeBeforeGeo, edgeMat);
+            edgeBefore.position.set(0, 0.1, z);
+            scene.add(edgeBefore);
+
+            // After gap
+            const afterGeo = new THREE.BoxGeometry(roofWidth, 0.5, afterLength);
+            const after = new THREE.Mesh(afterGeo, roofMat);
+            after.position.set(0, -0.25, z + gapWidth + afterLength/2);
+            after.receiveShadow = true;
+            scene.add(after);
+            rooftops.push({ mesh: after, start: z + gapWidth, end: z + gapWidth + afterLength });
+
+            // Edge after gap
+            const edgeAfterGeo = new THREE.BoxGeometry(roofWidth + 0.4, 0.3, 0.3);
+            const edgeAfter = new THREE.Mesh(edgeAfterGeo, edgeMat);
+            edgeAfter.position.set(0, 0.1, z + gapWidth);
+            scene.add(edgeAfter);
+
+            return z + gapWidth + afterLength;
+        } else {
+            const geo = new THREE.BoxGeometry(roofWidth, 0.5, length);
+            const roof = new THREE.Mesh(geo, roofMat);
+            roof.position.set(0, -0.25, z + length/2);
+            roof.receiveShadow = true;
+            scene.add(roof);
+            rooftops.push({ mesh: roof, start: z, end: z + length });
+
+            return z + length;
+        }
+    }
+
+    function createBarrier(z, openLane) {
+        const barrierMat = new THREE.MeshStandardMaterial({
+            color: 0x3a2a2a,
+            roughness: 0.6,
+            emissive: 0x200000,
+            emissiveIntensity: 0.1
+        });
+
+        const warningMat = new THREE.MeshStandardMaterial({
+            color: 0xff3300,
+            emissive: 0xff2200,
+            emissiveIntensity: 0.3
+        });
+
+        for (let lane = 0; lane < 3; lane++) {
+            if (lane === openLane) continue;
+
+            const x = (lane - 1) * LANE_WIDTH;
+
+            // Main barrier
+            const geo = new THREE.BoxGeometry(LANE_WIDTH - 0.3, 2.5, 0.4);
+            const barrier = new THREE.Mesh(geo, barrierMat);
+            barrier.position.set(x, 1.25, z);
+            barrier.castShadow = true;
+            scene.add(barrier);
+
+            // Warning stripes
+            const stripeGeo = new THREE.BoxGeometry(LANE_WIDTH - 0.4, 0.15, 0.45);
+            const stripe = new THREE.Mesh(stripeGeo, warningMat);
+            stripe.position.set(x, 2.3, z);
+            scene.add(stripe);
+
+            hazards.push({
+                type: 'barrier',
+                x: x,
+                z: z,
+                width: LANE_WIDTH - 0.3,
+                depth: 0.4,
+                height: 2.5,
+                lane: lane
+            });
+        }
+    }
+
+    function createBeam(z) {
+        const beamMat = new THREE.MeshStandardMaterial({
+            color: 0x4a4a5a,
+            roughness: 0.5,
+            metalness: 0.3
+        });
+
+        const warningMat = new THREE.MeshStandardMaterial({
+            color: 0xffaa00,
+            emissive: 0xff8800,
+            emissiveIntensity: 0.3
+        });
+
+        const beamWidth = LANE_WIDTH * 3 + 1;
+
+        // Main beam
+        const geo = new THREE.BoxGeometry(beamWidth, 0.4, 0.5);
+        const beam = new THREE.Mesh(geo, beamMat);
+        beam.position.set(0, 0.9, z);
+        beam.castShadow = true;
+        scene.add(beam);
+
+        // Warning tape
+        const tapeGeo = new THREE.BoxGeometry(beamWidth + 0.1, 0.1, 0.52);
+        const tape = new THREE.Mesh(tapeGeo, warningMat);
+        tape.position.set(0, 0.7, z);
+        scene.add(tape);
+
+        // Support pillars
+        for (let side = -1; side <= 1; side += 2) {
+            const pillarGeo = new THREE.BoxGeometry(0.3, 1.1, 0.3);
+            const pillar = new THREE.Mesh(pillarGeo, beamMat);
+            pillar.position.set(side * (beamWidth/2 + 0.3), 0.55, z);
+            pillar.castShadow = true;
+            scene.add(pillar);
+        }
+
+        for (let lane = 0; lane < 3; lane++) {
+            hazards.push({
+                type: 'beam',
+                x: (lane - 1) * LANE_WIDTH,
+                z: z,
+                width: LANE_WIDTH,
+                depth: 0.5,
+                height: 0.9,
+                lane: lane
+            });
+        }
+    }
+
+    function createRail(z) {
+        const railMat = new THREE.MeshStandardMaterial({
+            color: 0x5a5a6a,
+            roughness: 0.4,
+            metalness: 0.5
+        });
+
+        const railWidth = LANE_WIDTH * 3 + 1;
+
+        // Top rail
+        const topGeo = new THREE.CylinderGeometry(0.05, 0.05, railWidth, 8);
+        const top = new THREE.Mesh(topGeo, railMat);
+        top.rotation.z = Math.PI / 2;
+        top.position.set(0, 0.9, z);
+        top.castShadow = true;
+        scene.add(top);
+
+        // Posts
+        for (let i = -1.5; i <= 1.5; i++) {
+            const postGeo = new THREE.BoxGeometry(0.08, 0.9, 0.08);
+            const post = new THREE.Mesh(postGeo, railMat);
+            post.position.set(i * LANE_WIDTH, 0.45, z);
+            post.castShadow = true;
+            scene.add(post);
+        }
+
+        for (let lane = 0; lane < 3; lane++) {
+            hazards.push({
+                type: 'rail',
+                x: (lane - 1) * LANE_WIDTH,
+                z: z,
+                width: LANE_WIDTH,
+                depth: 0.3,
+                height: 0.9,
+                lane: lane
+            });
+        }
+    }
+
+    function createFinishBeacon(z) {
+        const beaconMat = new THREE.MeshStandardMaterial({
+            color: 0x1a1a2a,
+            roughness: 0.3,
+            metalness: 0.5
+        });
+
+        // Beacon tower
+        const towerGeo = new THREE.CylinderGeometry(0.8, 1.2, 4, 8);
+        const tower = new THREE.Mesh(towerGeo, beaconMat);
+        tower.position.set(0, 2, z + 3);
+        tower.castShadow = true;
+        scene.add(tower);
+
+        // Beacon light (dormant)
+        const lightGeo = new THREE.SphereGeometry(0.6, 16, 16);
+        const lightMat = new THREE.MeshStandardMaterial({
+            color: 0x333340,
+            emissive: 0x111115,
+            emissiveIntensity: 0.2
+        });
+        const beaconLight = new THREE.Mesh(lightGeo, lightMat);
+        beaconLight.position.set(0, 4.5, z + 3);
+        scene.add(beaconLight);
+
+        courierParts.beacon = beaconLight;
+        courierParts.beaconMat = lightMat;
+
+        // Platform
+        const platGeo = new THREE.CylinderGeometry(2, 2.2, 0.3, 12);
+        const plat = new THREE.Mesh(platGeo, beaconMat);
+        plat.position.set(0, 0.15, z + 3);
+        plat.receiveShadow = true;
+        scene.add(plat);
+
+        // Finish line markers
+        const markerMat = new THREE.MeshStandardMaterial({
+            color: 0x00ffaa,
+            emissive: 0x00aa66,
+            emissiveIntensity: 0.5
+        });
+
+        for (let side = -1; side <= 1; side += 2) {
+            const markerGeo = new THREE.BoxGeometry(0.2, 2, 0.2);
+            const marker = new THREE.Mesh(markerGeo, markerMat);
+            marker.position.set(side * (LANE_WIDTH * 1.5 + 0.5), 1, z);
+            scene.add(marker);
+        }
+    }
+
+    function createBuilding(x, z, width, depth, height) {
+        const buildingMat = new THREE.MeshStandardMaterial({
+            color: 0x0a0a15,
+            roughness: 0.9
+        });
+
+        const geo = new THREE.BoxGeometry(width, height, depth);
+        const building = new THREE.Mesh(geo, buildingMat);
+        building.position.set(x, -height/2 - 5, z);
+        building.castShadow = true;
+        building.receiveShadow = true;
+        scene.add(building);
+        buildings.push(building);
+
+        // Windows (dormant)
+        const windowMat = new THREE.MeshStandardMaterial({
+            color: 0x0a0a12,
+            emissive: 0x050508,
+            emissiveIntensity: 0.1
+        });
+
+        const windowData = { positions: [], material: windowMat };
+
+        const windowSpacingX = 2;
+        const windowSpacingY = 3;
+        const windowsX = Math.floor((width - 1) / windowSpacingX);
+        const windowsY = Math.floor((height - 2) / windowSpacingY);
+
+        for (let wx = 0; wx < windowsX; wx++) {
+            for (let wy = 0; wy < windowsY; wy++) {
+                if (Math.random() > 0.3) {
+                    const winGeo = new THREE.PlaneGeometry(1.2, 1.8);
+                    const win = new THREE.Mesh(winGeo, windowMat);
+                    const winX = x - width/2 + 1 + wx * windowSpacingX;
+                    const winY = -5 - height + 2 + wy * windowSpacingY;
+                    const winZ = z + depth/2 + 0.1;
+                    win.position.set(winX, winY, winZ);
+                    scene.add(win);
+                    windowData.positions.push({ mesh: win, x: winX, y: winY, z: z });
+                }
+            }
+        }
+
+        cityLights.push(windowData);
+    }
+
+    function createCity() {
+        // Create main rooftop sections aligned with hazard positions
+        // Gap 1: 96-100m, Gap 2: 264-269m
+
+        // Section 1: Start to first gap (from -10 to 96)
+        createRooftop(-10, 106); // -10 to 96
+
+        // Gap 1 is 96-100m (4m), no visual roof here
+
+        // Section 2: After gap 1 to gap 2 (100 to 264)
+        createRooftop(100, 164); // 100 to 264
+
+        // Gap 2 is 264-269m (5m), no visual roof here
+
+        // Section 3: After gap 2 to finish and beyond (269 to 450)
+        createRooftop(269, 181); // 269 to 450
+
+        // Add visual gap indicators (drop the floor level for effect)
+        const gapMat = new THREE.MeshStandardMaterial({ color: 0x000005, roughness: 1 });
+
+        // Gap 1 visual - dark void
+        const gap1Geo = new THREE.BoxGeometry(LANE_WIDTH * 3 + 2, 0.1, 4);
+        const gap1 = new THREE.Mesh(gap1Geo, gapMat);
+        gap1.position.set(0, -5, 98);
+        scene.add(gap1);
+
+        // Gap 2 visual
+        const gap2Geo = new THREE.BoxGeometry(LANE_WIDTH * 3 + 2, 0.1, 5);
+        const gap2 = new THREE.Mesh(gap2Geo, gapMat);
+        gap2.position.set(0, -5, 266.5);
+        scene.add(gap2);
+
+        // Create fixed hazards
+        fixedHazards.forEach(h => {
+            switch(h.type) {
+                case 'barrier':
+                    createBarrier(h.z, h.openLane);
+                    break;
+                case 'beam':
+                    createBeam(h.z);
+                    break;
+                case 'rail':
+                    createRail(h.z);
+                    break;
+                case 'finish':
+                    createFinishBeacon(h.z);
+                    break;
+            }
+        });
+
+        // Create surrounding city buildings
+        for (let side = -1; side <= 1; side += 2) {
+            for (let i = 0; i < 20; i++) {
+                const bx = side * (15 + Math.random() * 30);
+                const bz = i * 25 - 20 + Math.random() * 10;
+                const bw = 8 + Math.random() * 15;
+                const bd = 8 + Math.random() * 15;
+                const bh = 30 + Math.random() * 80;
+                createBuilding(bx, bz, bw, bd, bh);
+            }
+        }
+
+        // Background buildings
+        for (let i = 0; i < 50; i++) {
+            const angle = Math.random() * Math.PI * 2;
+            const dist = 80 + Math.random() * 150;
+            const bx = Math.cos(angle) * dist;
+            const bz = Math.sin(angle) * dist + 180;
+            const bw = 10 + Math.random() * 20;
+            const bd = 10 + Math.random() * 20;
+            const bh = 40 + Math.random() * 120;
+            createBuilding(bx, bz, bw, bd, bh);
+        }
+    }
+
+    // Particles for atmosphere
+    const particles = [];
+    function createParticles() {
+        const particleMat = new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.3
+        });
+
+        for (let i = 0; i < 100; i++) {
+            const geo = new THREE.SphereGeometry(0.02 + Math.random() * 0.03, 4, 4);
+            const particle = new THREE.Mesh(geo, particleMat);
+            particle.position.set(
+                (Math.random() - 0.5) * 30,
+                Math.random() * 10,
+                Math.random() * 400
+            );
+            particle.userData.speed = 0.5 + Math.random() * 1;
+            scene.add(particle);
+            particles.push(particle);
+        }
+    }
+
+    function updateParticles(dt) {
+        particles.forEach(p => {
+            p.position.z -= currentSpeed * dt * 0.5;
+            p.position.y += Math.sin(Date.now() * 0.001 + p.position.x) * 0.01;
+
+            if (p.position.z < distance - 20) {
+                p.position.z = distance + 100 + Math.random() * 100;
+                p.position.x = (Math.random() - 0.5) * 30;
+            }
+        });
+    }
+
+    // Victory light wave
+    let lightWaveProgress = 0;
+    let victoryLightActive = false;
+
+    function triggerVictoryLight() {
+        victoryLightActive = true;
+        lightWaveProgress = 0;
+        playSound('victory');
+
+        // Activate beacon
+        if (courierParts.beaconMat) {
+            courierParts.beaconMat.color.setHex(0xffdd00);
+            courierParts.beaconMat.emissive.setHex(0xffaa00);
+            courierParts.beaconMat.emissiveIntensity = 2;
+        }
+    }
+
+    function updateVictoryLight(dt) {
+        if (!victoryLightActive) return;
+
+        lightWaveProgress += dt * 50; // Wave speed
+
+        // Update building windows
+        cityLights.forEach(buildingData => {
+            buildingData.positions.forEach(w => {
+                const distFromBeacon = Math.sqrt(
+                    Math.pow(w.x, 2) + Math.pow(w.z - 363, 2)
+                );
+
+                if (distFromBeacon < lightWaveProgress && distFromBeacon > lightWaveProgress - 30) {
+                    // Window lights up
+                    const intensity = Math.random() * 0.5 + 0.5;
+                    const hue = Math.random() > 0.7 ? 0xffaa44 : 0xffffdd;
+                    w.mesh.material = new THREE.MeshStandardMaterial({
+                        color: hue,
+                        emissive: hue,
+                        emissiveIntensity: intensity
+                    });
+                } else if (distFromBeacon < lightWaveProgress - 30) {
+                    // Settled warm glow
+                    if (!w.lit) {
+                        w.lit = true;
+                        const warmth = 0.3 + Math.random() * 0.4;
+                        w.mesh.material.emissiveIntensity = warmth;
+                    }
+                }
+            });
+        });
+
+        // Beacon pulsing
+        if (courierParts.beaconMat) {
+            const pulse = Math.sin(Date.now() * 0.01) * 0.5 + 1.5;
+            courierParts.beaconMat.emissiveIntensity = pulse;
+        }
+
+        // Brighten ambient as city lights up
+        const brightness = Math.min(lightWaveProgress / 200, 1);
+        ambientLight.intensity = 0.4 + brightness * 0.4;
+        scene.fog.density = 0.012 - brightness * 0.006;
+    }
+
+    // Check if over rooftop
+    function isOverRooftop(z) {
+        // Check gaps
+        const gaps = [
+            { start: 96, end: 100 },
+            { start: 264, end: 269 }
+        ];
+
+        for (const gap of gaps) {
+            if (z >= gap.start && z <= gap.end) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // Collision detection
+    function checkCollisions() {
+        const playerZ = distance;
+        const playerX = (currentLane - 1) * LANE_WIDTH;
+        const playerHeight = isSliding ? 0.5 : 1.7;
+
+        for (const hazard of hazards) {
+            // Check if player is in range of hazard
+            if (playerZ >= hazard.z - 0.5 && playerZ <= hazard.z + hazard.depth) {
+                // Check lane
+                if (Math.abs(playerX - hazard.x) < LANE_WIDTH * 0.6) {
+                    if (hazard.type === 'barrier') {
+                        // Can't pass barriers
+                        return { hit: true, type: 'barrier' };
+                    } else if (hazard.type === 'beam') {
+                        // Must slide under
+                        if (!isSliding) {
+                            return { hit: true, type: 'beam' };
+                        }
+                    } else if (hazard.type === 'rail') {
+                        // Must vault over
+                        if (!isVaulting && isGrounded && playerY < 0.5) {
+                            return { hit: true, type: 'rail' };
+                        }
+                    }
+                }
+            }
+        }
+
+        // Check endless hazards
+        for (const hazard of endlessHazards) {
+            if (playerZ >= hazard.z - 0.5 && playerZ <= hazard.z + (hazard.depth || 0.5)) {
+                if (hazard.type === 'barrier') {
+                    if (hazard.lane !== currentLane) {
+                        return { hit: true, type: 'barrier' };
+                    }
+                } else if (hazard.type === 'beam') {
+                    if (!isSliding) {
+                        return { hit: true, type: 'beam' };
+                    }
+                } else if (hazard.type === 'rail') {
+                    if (!isVaulting && isGrounded && playerY < 0.5) {
+                        return { hit: true, type: 'rail' };
+                    }
+                }
+            }
+        }
+
+        return { hit: false };
+    }
+
+    // Generate endless hazards
+    function generateEndlessHazard() {
+        const types = ['barrier', 'beam', 'rail', 'gap'];
+        const type = types[Math.floor(Math.random() * types.length)];
+
+        if (type === 'barrier') {
+            const openLane = Math.floor(Math.random() * 3);
+            createBarrier(nextEndlessZ, openLane);
+            endlessHazards.push({ type: 'barrier', z: nextEndlessZ, lane: openLane });
+        } else if (type === 'beam') {
+            createBeam(nextEndlessZ);
+            endlessHazards.push({ type: 'beam', z: nextEndlessZ, depth: 0.5 });
+        } else if (type === 'rail') {
+            createRail(nextEndlessZ);
+            endlessHazards.push({ type: 'rail', z: nextEndlessZ, depth: 0.3 });
+        } else if (type === 'gap') {
+            // Add gap to endless mode (smaller gaps for survivability)
+            const gapWidth = 3 + Math.random() * 2;
+            endlessHazards.push({ type: 'gap', z: nextEndlessZ, width: gapWidth });
+        }
+
+        nextEndlessZ += 30 + Math.random() * 20;
+    }
+
+    // Reset game
+    function resetGame() {
+        distance = 0;
+        currentLane = 1;
+        targetLane = 1;
+        playerY = 0;
+        velocityY = 0;
+        isGrounded = true;
+        isSliding = false;
+        isVaulting = false;
+        slideTimer = 0;
+        vaultTimer = 0;
+        runTime = 0;
+        currentSpeed = BASE_SPEED;
+        isFalling = false;
+        fallVelocity = 0;
+        runCycle = 0;
+
+        victoryLightActive = false;
+        lightWaveProgress = 0;
+
+        // Reset courier position
+        courierGroup.position.set(0, 0, 0);
+        courierGroup.rotation.set(0, 0, 0);
+
+        // Reset arm z rotation
+        courierParts.leftArm.group.rotation.z = 0;
+        courierParts.rightArm.group.rotation.z = 0;
+
+        // Reset lights
+        cityLights.forEach(buildingData => {
+            buildingData.positions.forEach(w => {
+                w.lit = false;
+                w.mesh.material = new THREE.MeshStandardMaterial({
+                    color: 0x0a0a12,
+                    emissive: 0x050508,
+                    emissiveIntensity: 0.1
+                });
+            });
+        });
+
+        // Reset beacon
+        if (courierParts.beaconMat) {
+            courierParts.beaconMat.color.setHex(0x333340);
+            courierParts.beaconMat.emissive.setHex(0x111115);
+            courierParts.beaconMat.emissiveIntensity = 0.2;
+        }
+
+        // Reset fog and ambient
+        ambientLight.intensity = 0.4;
+        scene.fog.density = 0.012;
+
+        // Clear endless hazards
+        endlessHazards = [];
+        nextEndlessZ = 400;
+
+        updateUI();
+    }
+
+    // Start endless mode
+    function startEndlessMode() {
+        gameState = 'endless';
+        distance = 0;
+        currentLane = 1;
+        targetLane = 1;
+        playerY = 0;
+        velocityY = 0;
+        isGrounded = true;
+        currentSpeed = BASE_SPEED;
+
+        // Clear and regenerate endless hazards
+        endlessHazards = [];
+        nextEndlessZ = 50;
+        for (let i = 0; i < 10; i++) {
+            generateEndlessHazard();
+        }
+
+        document.getElementById('endless-ui').style.display = 'block';
+        document.getElementById('controls-hint').classList.add('hidden');
+        document.getElementById('victory-screen').classList.add('hidden');
+    }
+
+    // Update UI
+    function updateUI() {
+        document.getElementById('distance').querySelector('span').textContent = Math.floor(distance);
+        document.getElementById('best-distance').textContent = Math.floor(bestEndlessDistance);
+    }
+
+    // Show fail screen
+    function showFailScreen(reason) {
+        gameState = 'failed';
+        playSound('fail');
+
+        let reasonText = 'You fell into the darkness';
+        switch(reason) {
+            case 'barrier': reasonText = 'Crashed into a barrier'; break;
+            case 'beam': reasonText = 'Hit the beam - try sliding'; break;
+            case 'rail': reasonText = 'Tripped on the rail - try vaulting'; break;
+            case 'fall': reasonText = 'Missed the jump'; break;
+        }
+
+        document.getElementById('fail-reason').textContent = reasonText;
+        document.getElementById('fail-screen').classList.remove('hidden');
+    }
+
+    // Show victory screen
+    function showVictoryScreen() {
+        document.getElementById('finish-time').textContent = finishTime.toFixed(2) + 's';
+        document.getElementById('victory-screen').classList.remove('hidden');
+        document.getElementById('controls-hint').classList.add('hidden');
+    }
+
+    // Input handling
+    const keys = {};
+    let jumpPressed = false;
+    let slidePressed = false;
+
+    document.addEventListener('keydown', (e) => {
+        if (keys[e.code]) return;
+        keys[e.code] = true;
+
+        initAudio();
+
+        if (e.code === 'Space') {
+            if (gameState === 'ready') {
+                gameState = 'running';
+                document.getElementById('start-screen').classList.add('hidden');
+                runTime = 0;
+            } else if (gameState === 'failed') {
+                resetGame();
+                gameState = 'running';
+                document.getElementById('fail-screen').classList.add('hidden');
+            } else if (gameState === 'victory') {
+                resetGame();
+                gameState = 'running';
+                document.getElementById('victory-screen').classList.add('hidden');
+                document.getElementById('controls-hint').classList.remove('hidden');
+            } else if (gameState === 'running' || gameState === 'endless') {
+                jumpPressed = true;
+            }
+        }
+
+        if (e.code === 'KeyE' && gameState === 'victory') {
+            startEndlessMode();
+        }
+
+        if (e.code === 'KeyR') {
+            resetGame();
+            gameState = 'ready';
+            document.getElementById('start-screen').classList.remove('hidden');
+            document.getElementById('fail-screen').classList.add('hidden');
+            document.getElementById('victory-screen').classList.add('hidden');
+            document.getElementById('endless-ui').style.display = 'none';
+            document.getElementById('controls-hint').classList.remove('hidden');
+        }
+
+        if ((e.code === 'KeyA' || e.code === 'ArrowLeft') && (gameState === 'running' || gameState === 'endless')) {
+            if (targetLane > 0) targetLane--;
+        }
+
+        if ((e.code === 'KeyD' || e.code === 'ArrowRight') && (gameState === 'running' || gameState === 'endless')) {
+            if (targetLane < 2) targetLane++;
+        }
+
+        if ((e.code === 'KeyS' || e.code === 'ArrowDown') && (gameState === 'running' || gameState === 'endless')) {
+            slidePressed = true;
+        }
+    });
+
+    document.addEventListener('keyup', (e) => {
+        keys[e.code] = false;
+    });
+
+    // Game loop
+    let lastTime = 0;
+
+    function gameLoop(currentTime) {
+        requestAnimationFrame(gameLoop);
+
+        const dt = Math.min((currentTime - lastTime) / 1000, 0.05);
+        lastTime = currentTime;
+
+        if (gameState === 'running' || gameState === 'endless') {
+            // Handle rail vault input
+            if (jumpPressed && isGrounded && !isSliding && !isVaulting) {
+                // Check if near a rail for vault
+                const nearRail = hazards.some(h =>
+                    h.type === 'rail' &&
+                    distance >= h.z - 1 &&
+                    distance <= h.z + 1
+                ) || endlessHazards.some(h =>
+                    h.type === 'rail' &&
+                    distance >= h.z - 1 &&
+                    distance <= h.z + 1
+                );
+
+                if (nearRail) {
+                    isVaulting = true;
+                    vaultTimer = VAULT_DURATION;
+                    playSound('vault');
+                } else {
+                    // Normal jump
+                    velocityY = JUMP_VELOCITY;
+                    isGrounded = false;
+                    playSound('jump');
+                }
+            }
+            jumpPressed = false;
+
+            // Handle slide input
+            if (slidePressed && isGrounded && !isSliding && !isVaulting) {
+                isSliding = true;
+                slideTimer = SLIDE_DURATION;
+                playSound('slide');
+            }
+            slidePressed = false;
+
+            // Update slide
+            if (isSliding) {
+                slideTimer -= dt;
+                if (slideTimer <= 0) {
+                    isSliding = false;
+                }
+            }
+
+            // Update vault
+            if (isVaulting) {
+                vaultTimer -= dt;
+                if (vaultTimer <= 0) {
+                    isVaulting = false;
+                }
+            }
+
+            // Update position
+            if (!isFalling) {
+                distance += currentSpeed * dt;
+                runTime += dt;
+
+                // Endless mode speed increase
+                if (gameState === 'endless') {
+                    currentSpeed = BASE_SPEED + distance * 0.005;
+                }
+            }
+
+            // Lane movement (smooth)
+            const targetX = (targetLane - 1) * LANE_WIDTH;
+            const currentX = (currentLane - 1) * LANE_WIDTH;
+            const laneSpeed = 15;
+
+            if (Math.abs(targetLane - currentLane) > 0.01) {
+                currentLane += (targetLane - currentLane) * laneSpeed * dt;
+            } else {
+                currentLane = targetLane;
+            }
+
+            // Apply gravity
+            if (!isGrounded && !isFalling) {
+                velocityY -= GRAVITY * dt;
+                playerY += velocityY * dt;
+
+                // Check if over gap while in air
+                if (!isOverRooftop(distance)) {
+                    // Over a gap - ok if jumping
+                } else if (playerY <= 0) {
+                    // Land on rooftop
+                    playerY = 0;
+                    velocityY = 0;
+                    isGrounded = true;
+                    playSound('land');
+                }
+
+                // Check if fell into gap
+                if (playerY < 0 && !isOverRooftop(distance)) {
+                    // Check if still above landing zone
+                    const gaps = [
+                        { start: 96, end: 100 },
+                        { start: 264, end: 269 }
+                    ];
+
+                    let inGap = false;
+                    for (const gap of gaps) {
+                        if (distance >= gap.start && distance <= gap.end) {
+                            inGap = true;
+                            break;
+                        }
+                    }
+
+                    if (inGap) {
+                        isFalling = true;
+                        fallVelocity = velocityY;
+                    }
+                }
+            }
+
+            // Check if should fall (walked/ran into gap without jumping)
+            if (isGrounded && !isOverRooftop(distance)) {
+                isFalling = true;
+                fallVelocity = 0;
+            }
+
+            // Falling into void
+            if (isFalling) {
+                fallVelocity -= GRAVITY * dt;
+                playerY += fallVelocity * dt;
+                courierGroup.rotation.x += dt * 2;
+
+                if (playerY < -20) {
+                    if (gameState === 'endless') {
+                        if (distance > bestEndlessDistance) {
+                            bestEndlessDistance = distance;
+                        }
+                    }
+                    showFailScreen('fall');
+                }
+            }
+
+            // Check collisions
+            if (!isFalling) {
+                const collision = checkCollisions();
+                if (collision.hit) {
+                    if (gameState === 'endless' && distance > bestEndlessDistance) {
+                        bestEndlessDistance = distance;
+                    }
+                    showFailScreen(collision.type);
+                }
+            }
+
+            // Check victory (fixed mode only)
+            if (gameState === 'running' && distance >= 360 && !victoryLightActive) {
+                finishTime = runTime;
+                gameState = 'victorySequence';
+                victoryTimer = 0;
+                triggerVictoryLight();
+            }
+
+            // Generate more endless hazards
+            if (gameState === 'endless' && distance > nextEndlessZ - 150) {
+                generateEndlessHazard();
+            }
+
+            // Clean up passed endless hazards
+            endlessHazards = endlessHazards.filter(h => h.z > distance - 50);
+        }
+
+        // Victory sequence
+        if (gameState === 'victorySequence') {
+            victoryTimer += dt;
+            updateVictoryLight(dt);
+
+            // After 4 seconds, show victory screen
+            if (victoryTimer >= 4) {
+                gameState = 'victory';
+                showVictoryScreen();
+            }
+        }
+
+        // Update courier animation
+        animateCourier(dt);
+
+        // Update courier position
+        const courierX = (currentLane - 1) * LANE_WIDTH;
+        courierGroup.position.x = courierX;
+        courierGroup.position.y = playerY + (isSliding ? -0.4 : 0);
+        courierGroup.position.z = distance;
+
+        // Camera follow
+        const cameraTargetX = courierX * 0.3;
+        const cameraTargetY = 3 + playerY * 0.5;
+        const cameraTargetZ = distance - 8;
+
+        camera.position.x += (cameraTargetX - camera.position.x) * 5 * dt;
+        camera.position.y += (cameraTargetY - camera.position.y) * 5 * dt;
+        camera.position.z += (cameraTargetZ - camera.position.z) * 5 * dt;
+
+        const lookTarget = new THREE.Vector3(courierX * 0.5, 1 + playerY, distance + 10);
+        camera.lookAt(lookTarget);
+
+        // Update moon light position
+        moonLight.position.x = distance;
+        moonLight.position.z = distance + 50;
+        moonLight.target.position.set(0, 0, distance);
+
+        // Update particles
+        updateParticles(dt);
+
+        // Power cell glow animation
+        if (courierParts.cellLight) {
+            const cellPulse = Math.sin(Date.now() * 0.005) * 0.2 + 0.8;
+            courierParts.cellLight.intensity = cellPulse * (victoryLightActive ? 2 : 0.5);
+        }
+
+        // Update UI
+        updateUI();
+
+        // Render
+        renderer.render(scene, camera);
+    }
+
+    // Handle window resize
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // Initialize
+    createCourier();
+    createCity();
+    createParticles();
+
+    camera.position.set(0, 3, -8);
+    camera.lookAt(0, 1, 10);
+
+    requestAnimationFrame(gameLoop);
+})();
+</script>
+</body>
+</html>

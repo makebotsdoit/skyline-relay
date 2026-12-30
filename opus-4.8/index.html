@@ -1,0 +1,1095 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Skyline Relay</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { width:100%; height:100%; background:#000; overflow:hidden;
+    font-family:"Segoe UI",Helvetica,Arial,sans-serif; color:#eaf6ff;
+    -webkit-user-select:none; user-select:none; }
+  #stage { position:absolute; left:0; top:0; background:#05060b; overflow:hidden; }
+  canvas { display:block; width:100%; height:100%; }
+
+  /* overlays live inside the 16:9 stage */
+  .layer { position:absolute; inset:0; pointer-events:none; }
+
+  #hud { font-weight:600; letter-spacing:.5px; }
+  #dist { position:absolute; top:3.2%; left:3.5%; font-size:clamp(20px,3.6vw,46px);
+    text-shadow:0 2px 14px rgba(0,230,255,.45); }
+  #dist small { display:block; font-size:.42em; font-weight:500; letter-spacing:3px;
+    color:#7fd4ff; opacity:.8; }
+  #best { position:absolute; top:3.6%; right:3.5%; text-align:right;
+    font-size:clamp(13px,1.6vw,20px); color:#9fe0ff; opacity:.9; line-height:1.5; }
+  #best b { color:#fff; }
+
+  #hint { position:absolute; bottom:3.4%; left:0; width:100%; text-align:center;
+    font-size:clamp(11px,1.4vw,17px); color:#bfe8ff; opacity:.72; letter-spacing:1px;
+    text-shadow:0 1px 8px #000; }
+  #hint span { color:#5fe6ff; font-weight:700; }
+
+  .panel { position:absolute; inset:0; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; text-align:center; pointer-events:none;
+    background:radial-gradient(ellipse at 50% 45%, rgba(4,8,18,.35), rgba(2,4,10,.82) 80%); }
+  .panel.hidden { display:none; }
+  .title { font-size:clamp(34px,7vw,92px); font-weight:800; letter-spacing:8px;
+    line-height:.98; color:#fff;
+    text-shadow:0 0 28px rgba(0,210,255,.55), 0 0 60px rgba(0,140,255,.35); }
+  .title em { font-style:normal; display:block; font-size:.42em; letter-spacing:14px;
+    color:#56e0ff; margin-top:.35em; font-weight:600; }
+  .sub { margin-top:1.3em; font-size:clamp(13px,1.8vw,21px); color:#cfeeff;
+    max-width:70%; line-height:1.7; opacity:.92; }
+  .keys { margin-top:1.4em; font-size:clamp(12px,1.5vw,18px); color:#bfe3ff;
+    line-height:1.9; opacity:.9; }
+  .keys b { display:inline-block; min-width:2.1em; padding:.08em .5em; margin:0 .25em;
+    border:1px solid rgba(120,220,255,.5); border-radius:6px; color:#fff;
+    background:rgba(20,60,90,.35); font-size:.92em; }
+  .big { margin-top:.35em; font-size:clamp(20px,3vw,40px); font-weight:800; letter-spacing:3px; }
+  .flash { margin-top:1.1em; font-size:clamp(14px,1.9vw,22px); font-weight:700;
+    letter-spacing:2px; color:#7ff0ff; animation:pulse 1.25s ease-in-out infinite; }
+  @keyframes pulse { 0%,100%{opacity:.35} 50%{opacity:1} }
+  .ok { color:#7cff9d; text-shadow:0 0 22px rgba(80,255,150,.5); }
+  .bad { color:#ff8a6a; text-shadow:0 0 22px rgba(255,90,60,.5); }
+  #vicStats { margin-top:.6em; font-size:clamp(15px,2.1vw,26px); color:#eaffff; line-height:1.7;}
+  #vicStats b { color:#8cffd0; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="layer" id="hud">
+    <div id="dist">0<small>METRES</small></div>
+    <div id="best"></div>
+  </div>
+  <div class="layer"><div id="hint"></div></div>
+
+  <div class="panel" id="pReady">
+    <div class="title">SKYLINE<em>RELAY</em></div>
+    <div class="sub">The grid is dark. You carry the last power cell above a sleeping city.
+      Reach the rooftop beacon and bring the skyline back to life.</div>
+    <div class="keys">
+      <b>Space</b> start &nbsp;·&nbsp; <b>Space</b> jump / vault &nbsp;·&nbsp;
+      <b>A</b><b>D</b> or <b>←</b><b>→</b> change lane &nbsp;·&nbsp;
+      <b>S</b>/<b>↓</b> slide &nbsp;·&nbsp; <b>R</b> reset
+    </div>
+    <div class="flash">PRESS SPACE TO RUN</div>
+  </div>
+
+  <div class="panel hidden" id="pDead">
+    <div class="title bad" style="font-size:clamp(30px,6vw,74px)">RUN ENDED</div>
+    <div class="big" id="deadMsg"></div>
+    <div id="deadStats" class="sub" style="margin-top:.8em"></div>
+    <div class="flash">PRESS <span style="color:#fff">R</span> TO RESET</div>
+  </div>
+
+  <div class="panel hidden" id="pVictory">
+    <div class="title ok" style="font-size:clamp(30px,6vw,76px)">CITY RESTORED</div>
+    <div id="vicStats"></div>
+    <div class="flash">PRESS <span style="color:#fff">E</span> FOR ENDLESS NIGHT &nbsp;·&nbsp; <span style="color:#fff">R</span> TO RESET</div>
+  </div>
+</div>
+
+<script src="./three.min.js"></script>
+<script>
+"use strict";
+(function(){
+
+/* ============================================================
+   SKYLINE RELAY  —  original third-person rooftop parkour
+   Single file. Three.js r152 global THREE. No external assets.
+   ============================================================ */
+
+// ---------- tunables ----------
+// index 0 = on-screen LEFT lane. The chase camera looks toward +z, so world +x
+// renders on the left of the screen; hence left lane = +2.4, right lane = -2.4.
+const LANE_X   = [2.4, 0, -2.4];
+const ROOF_W   = 10;               // solid roof spans x in [-5,5]
+const BASE_SPEED = 8;              // m/s fixed run
+const GRAV     = 20;               // m/s^2
+const JUMP_V   = 11.3;             // -> airtime ~1.13s, forward ~9.0m @ 8m/s
+const SLIDE_T  = 0.875;            // -> forward ~7.0m @ 8m/s
+const FAIL_Y   = -12;
+const STEP     = 1/120;            // fixed physics step
+
+// fixed-course definition (metres from start)
+function fixedCourse(){
+  return {
+    gaps: [[96,100],[264,269]],
+    obstacles: [
+      { type:'barrier', z:48,  block:[1,2] },   // only LEFT open
+      { type:'beam',    z:152 },
+      { type:'barrier', z:208, block:[0,1] },   // only RIGHT open
+      { type:'beam',    z:288 },
+      { type:'rail',    z:320 },
+      { type:'finish',  z:360 }
+    ]
+  };
+}
+
+// ---------- globals ----------
+let scene, camera, renderer, clock;
+let stage = document.getElementById('stage');
+let keyLight, moonLight;
+let roofPool=[], edgePool=[];
+let sideBuildings=[];
+let flock=null, stars=null, searchBeam=null;
+let beacon={}, wave={};
+let courier;                       // articulated runner (object w/ joints)
+let mode='fixed';                  // 'fixed' | 'endless'
+let endlessUnlocked=false;
+
+const gaps=[];                     // active gap intervals
+const obstacles=[];                // active obstacles (sorted by z)
+
+const player = {
+  x:0, y:0, z:0, vy:0, lane:1, targetX:0,
+  airborne:false, sliding:false, slideT:0, vault:0, prevZ:0,
+  runPhase:0, footPrev:0, landSquash:0, stumble:0, speed:BASE_SPEED
+};
+
+let state='ready';                 // ready run fall dead finish victory
+let startT=0, runTime=0, finishWall=0, finishTime=0;
+let cityWake=0;                    // 0 blackout -> 1 lit
+let bestDist = parseFloat(localStorage.getItem('skyline_best')||'0')||0;
+let endlessGenZ=0, endlessSpacing=24;
+
+// ---------- small utils ----------
+const clamp=(v,a,b)=>v<a?a:(v>b?b:v);
+const lerp=(a,b,t)=>a+(b-a)*t;
+function hsh(i){ let x=Math.sin(i*12.9898+4.17)*43758.5453; return x-Math.floor(x); }
+function isGapZ(z){ for(let i=0;i<gaps.length;i++){ if(z>gaps[i][0] && z<gaps[i][1]) return true; } return false; }
+
+// ============================================================
+//  AUDIO  (short synthesized action sounds, no music)
+// ============================================================
+let actx=null, masterGain=null;
+function audioInit(){
+  if(actx) return;
+  try{
+    actx = new (window.AudioContext||window.webkitAudioContext)();
+    masterGain = actx.createGain(); masterGain.gain.value=0.5; masterGain.connect(actx.destination);
+  }catch(e){ actx=null; }
+}
+function tone(f0,f1,dur,type,vol,delay){
+  if(!actx) return;
+  const t=actx.currentTime+(delay||0);
+  const o=actx.createOscillator(), g=actx.createGain();
+  o.type=type||'sine'; o.frequency.setValueAtTime(f0,t);
+  if(f1&&f1!==f0) o.frequency.exponentialRampToValueAtTime(Math.max(1,f1),t+dur);
+  g.gain.setValueAtTime(0.0001,t);
+  g.gain.exponentialRampToValueAtTime(vol||0.3,t+0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+  o.connect(g); g.connect(masterGain); o.start(t); o.stop(t+dur+0.03);
+}
+function noiseBurst(dur,vol,freq,delay){
+  if(!actx) return;
+  const t=actx.currentTime+(delay||0);
+  const n=Math.floor(actx.sampleRate*dur);
+  const buf=actx.createBuffer(1,n,actx.sampleRate), d=buf.getChannelData(0);
+  for(let i=0;i<n;i++) d[i]=(Math.random()*2-1)*Math.pow(1-i/n,2);
+  const s=actx.createBufferSource(); s.buffer=buf;
+  const bp=actx.createBiquadFilter(); bp.type='bandpass'; bp.frequency.value=freq||900; bp.Q.value=0.8;
+  const g=actx.createGain(); g.gain.value=vol||0.25;
+  s.connect(bp); bp.connect(g); g.connect(masterGain); s.start(t);
+}
+const sfx={
+  foot(){ noiseBurst(0.07,0.11,420); },
+  jump(){ tone(260,620,0.22,'triangle',0.3); noiseBurst(0.09,0.12,1200); },
+  vault(){ tone(300,540,0.26,'sawtooth',0.22); noiseBurst(0.12,0.18,700); },
+  land(){ tone(180,80,0.16,'sine',0.34); noiseBurst(0.08,0.2,260); },
+  slide(){ noiseBurst(0.42,0.22,2600); tone(220,140,0.4,'sawtooth',0.12); },
+  crash(){ tone(160,40,0.5,'sawtooth',0.4); noiseBurst(0.4,0.4,300); },
+  fall(){ tone(500,70,0.9,'sine',0.3); },
+  start(){ tone(300,700,0.18,'triangle',0.3); tone(450,900,0.22,'sine',0.2,0.08); },
+  beacon(){
+    tone(120,900,1.6,'sine',0.35);
+    [0,0.12,0.24,0.4,0.6].forEach((d,i)=>tone(300+i*140,0,0.5,'triangle',0.16,0.4+d));
+  },
+  victory(){
+    const n=[392,523,659,784,1047];
+    n.forEach((f,i)=>tone(f,0,0.8,'triangle',0.2,i*0.12));
+  }
+};
+
+// ============================================================
+//  SCENE SETUP
+// ============================================================
+function init(){
+  scene=new THREE.Scene();
+  scene.fog=new THREE.FogExp2(0x0a0e1a,0.0125);
+
+  camera=new THREE.PerspectiveCamera(58,16/9,0.1,1600);
+  camera.position.set(0,6,-11); camera.lookAt(0,1.5,6);
+
+  renderer=new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+  renderer.setClearColor(0x05060b,1);
+  renderer.shadowMap.enabled=false;
+  stage.appendChild(renderer.domElement);
+
+  // lights (moonlit blackout)
+  scene.add(new THREE.AmbientLight(0x2a3450,0.55));
+  const hemi=new THREE.HemisphereLight(0x3a4a70,0x05060c,0.6); scene.add(hemi);
+  moonLight=new THREE.DirectionalLight(0x9fc0ff,0.5);
+  moonLight.position.set(-40,60,-20); scene.add(moonLight);
+  keyLight=new THREE.DirectionalLight(0xbfe0ff,0.75);
+  keyLight.position.set(6,14,-8); scene.add(keyLight);
+
+  buildSky();
+  buildCityPool();
+  buildRoofPool();
+  buildBeacon();
+  buildWave();
+  buildFlock();
+  buildCourier();
+
+  clock=new THREE.Clock();
+  resize();
+  window.addEventListener('resize',resize);
+  bindKeys();
+
+  resetFixed();
+  requestAnimationFrame(frame);
+}
+
+function resize(){
+  const W=window.innerWidth, H=window.innerHeight, AR=16/9;
+  let w=W, h=W/AR;
+  if(h>H){ h=H; w=H*AR; }
+  stage.style.width=w+'px'; stage.style.height=h+'px';
+  stage.style.left=((W-w)/2)+'px'; stage.style.top=((H-h)/2)+'px';
+  renderer.setSize(w,h,false);
+  camera.aspect=AR; camera.updateProjectionMatrix();
+}
+
+// ---------- sky dome + stars ----------
+function buildSky(){
+  const c=document.createElement('canvas'); c.width=16; c.height=256;
+  const g=c.getContext('2d');
+  const grd=g.createLinearGradient(0,0,0,256);
+  grd.addColorStop(0.0,'#05060f');   // zenith
+  grd.addColorStop(0.45,'#0c1430');
+  grd.addColorStop(0.72,'#1c2240');
+  grd.addColorStop(0.88,'#4a3250');   // dusk band
+  grd.addColorStop(1.0,'#7a4636');    // horizon ember
+  g.fillStyle=grd; g.fillRect(0,0,16,256);
+  const tex=new THREE.CanvasTexture(c);
+  const sky=new THREE.Mesh(new THREE.SphereGeometry(900,32,20),
+    new THREE.MeshBasicMaterial({map:tex,side:THREE.BackSide,fog:false,depthWrite:false}));
+  scene.add(sky);
+
+  // stars (upper dome only)
+  const N=520, pos=new Float32Array(N*3);
+  for(let i=0;i<N;i++){
+    const u=Math.random(), v=0.55+Math.random()*0.45;
+    const th=u*Math.PI*2, ph=Math.acos(v);
+    const r=760;
+    pos[i*3]=r*Math.sin(ph)*Math.cos(th);
+    pos[i*3+1]=Math.abs(r*Math.cos(ph))+40;
+    pos[i*3+2]=r*Math.sin(ph)*Math.sin(th);
+  }
+  const sg=new THREE.BufferGeometry(); sg.setAttribute('position',new THREE.BufferAttribute(pos,3));
+  stars=new THREE.Points(sg,new THREE.PointsMaterial({color:0xcfe0ff,size:2.1,sizeAttenuation:false,
+    transparent:true,opacity:0.9,fog:false}));
+  scene.add(stars);
+}
+
+// ---------- window emissive texture (shared) ----------
+let WINDOW_TEX=null;
+function windowTex(){
+  if(WINDOW_TEX) return WINDOW_TEX;
+  const c=document.createElement('canvas'); c.width=64; c.height=64;
+  const g=c.getContext('2d');
+  g.fillStyle='#000'; g.fillRect(0,0,64,64);
+  for(let y=5;y<60;y+=11){
+    for(let x=4;x<60;x+=9){
+      const lit=Math.random();
+      const b=lit>0.5?255:(lit>0.2?170:90);
+      g.fillStyle='rgb('+b+','+Math.floor(b*0.85)+','+Math.floor(b*0.6)+')';
+      g.fillRect(x,y,5,7);
+    }
+  }
+  WINDOW_TEX=new THREE.CanvasTexture(c);
+  WINDOW_TEX.wrapS=WINDOW_TEX.wrapT=THREE.RepeatWrapping;
+  return WINDOW_TEX;
+}
+
+// ---------- city buildings (recycled along z, both sides) ----------
+const SIDE_COUNT=150, SIDE_SPACING=7.5;
+function buildCityPool(){
+  const tex=windowTex();
+  const geo=new THREE.BoxGeometry(1,1,1);
+  for(let i=0;i<SIDE_COUNT;i++){
+    const et=tex.clone(); et.needsUpdate=true;
+    const mat=new THREE.MeshStandardMaterial({
+      color:0x0c1220, roughness:0.92, metalness:0.1,
+      emissive:0xffcf7a, emissiveMap:et, emissiveIntensity:0.08 });
+    const m=new THREE.Mesh(geo,mat);
+    m.userData={idx:-999, et:et, baseEmis:0.08, flick:0, flickSpd:1, phase:Math.random()*6.28, bx:0, bz:0};
+    scene.add(m);
+    sideBuildings.push(m);
+  }
+  // distant street grid far below for a sense of height
+  const gc=document.createElement('canvas'); gc.width=256; gc.height=256;
+  const gg=gc.getContext('2d'); gg.fillStyle='#05070e'; gg.fillRect(0,0,256,256);
+  gg.strokeStyle='rgba(120,150,210,0.25)'; gg.lineWidth=2;
+  for(let i=0;i<=256;i+=32){ gg.beginPath();gg.moveTo(i,0);gg.lineTo(i,256);gg.stroke();
+    gg.beginPath();gg.moveTo(0,i);gg.lineTo(256,i);gg.stroke(); }
+  for(let i=0;i<60;i++){ gg.fillStyle='rgba(255,200,120,'+(0.3+Math.random()*0.5)+')';
+    gg.fillRect(Math.random()*256,Math.random()*256,3,3); }
+  const gt=new THREE.CanvasTexture(gc); gt.wrapS=gt.wrapT=THREE.RepeatWrapping; gt.repeat.set(40,40);
+  const street=new THREE.Mesh(new THREE.PlaneGeometry(2000,2000),
+    new THREE.MeshBasicMaterial({map:gt,fog:true}));
+  street.rotation.x=-Math.PI/2; street.position.y=-46; scene.add(street);
+}
+
+function updateCity(){
+  const base=Math.floor((player.z-45)/SIDE_SPACING);
+  for(let i=0;i<SIDE_COUNT;i++){
+    const m=sideBuildings[i];
+    const wIdx=base+i;
+    if(m.userData.idx!==wIdx){
+      m.userData.idx=wIdx;
+      const side=(wIdx%2===0)?-1:1;
+      const r1=hsh(wIdx*2.3), r2=hsh(wIdx*5.1+1.7), r3=hsh(wIdx*1.7+9.3), r4=hsh(wIdx*7.7);
+      const w=4+r1*9, dep=5+r2*10, h=10+r3*34;
+      const topY=-2-r2*20;                 // tops sit below our roof -> we are high up
+      const botY=-46;
+      const x=side*(9+r4*30);
+      const z=wIdx*SIDE_SPACING + (r1-0.5)*3;
+      m.scale.set(w,topY-botY,dep);
+      m.position.set(x,(topY+botY)/2,z);
+      m.userData.et.repeat.set(Math.max(1,Math.round(w/3)),Math.max(2,Math.round((topY-botY)/5)));
+      // a few buildings keep emergency lights on during the blackout
+      const emergency = r3>0.78;
+      m.userData.baseEmis = emergency? (0.3+r4*0.4) : (0.05+r1*0.05);
+      m.userData.flick = emergency?1:0;
+      m.userData.flickSpd = 0.6+r2*2.2;
+      m.userData.phase = r4*6.28;
+      m.material.emissive.setHex(emergency?0xff7a3a:0xffcf7a);
+      m.userData.bx=x; m.userData.bz=z;
+    }
+    // emissive: blackout flicker blended with city-wake wave
+    const u=m.userData;
+    let e=u.baseEmis;
+    if(u.flick) e*= (0.55+0.45*Math.sin(performance.now()*0.001*u.flickSpd+u.phase));
+    if(cityWake>0){
+      // wave of light spreads from beacon
+      const d=Math.hypot(u.bx-beacon.x, u.bz-beacon.z);
+      const reach = wave.radius;
+      const lit = reach>d ? clamp((reach-d)/60,0,1) : 0;
+      const wk = Math.max(cityWake*0.25, lit*cityWake);
+      e = Math.max(e, wk*1.5);
+      if(lit>0.05 && cityWake>0.1) m.material.emissive.setHex(0xffd8a0);
+    }
+    m.material.emissiveIntensity=e;
+  }
+}
+
+// ---------- roof (recomputed each frame from gap list) ----------
+function buildRoofPool(){
+  const topMat=new THREE.MeshStandardMaterial({color:0x2a3140,roughness:0.95,metalness:0.05});
+  const geo=new THREE.BoxGeometry(ROOF_W,2,1);
+  for(let i=0;i<14;i++){
+    const m=new THREE.Mesh(geo,topMat); m.visible=false; scene.add(m); roofPool.push(m);
+  }
+  const edgeMat=new THREE.MeshStandardMaterial({color:0x0a3d4a,emissive:0x16d7ff,emissiveIntensity:0.9,roughness:0.5});
+  const eg=new THREE.BoxGeometry(0.18,0.14,1);
+  for(let i=0;i<28;i++){
+    const m=new THREE.Mesh(eg,edgeMat); m.visible=false; scene.add(m); edgePool.push(m);
+  }
+}
+function updateRoof(){
+  const z0=player.z-28, z1=player.z+175;
+  const gs=gaps.filter(g=>g[1]>z0&&g[0]<z1).sort((a,b)=>a[0]-b[0]);
+  const spans=[]; let cur=z0;
+  for(const g of gs){ const a=Math.max(z0,g[0]); if(a>cur) spans.push([cur,a]); cur=Math.max(cur,Math.min(z1,g[1])); }
+  if(cur<z1) spans.push([cur,z1]);
+  roofPool.forEach(m=>m.visible=false);
+  edgePool.forEach(m=>m.visible=false);
+  let ei=0;
+  spans.forEach((s,i)=>{
+    const m=roofPool[i]; if(!m) return;
+    const len=s[1]-s[0], cz=(s[0]+s[1])/2;
+    m.visible=true; m.scale.z=len; m.position.set(0,-1,cz);
+    const eL=edgePool[ei++], eR=edgePool[ei++];
+    if(eL){ eL.visible=true; eL.scale.z=len; eL.position.set(-4.85,0.02,cz); }
+    if(eR){ eR.visible=true; eR.scale.z=len; eR.position.set(4.85,0.02,cz); }
+  });
+}
+
+// ---------- hazard / obstacle meshes ----------
+function warnMat(hex){ return new THREE.MeshStandardMaterial({color:0x14161c,roughness:0.6,
+  metalness:0.3,emissive:hex,emissiveIntensity:0.7}); }
+
+function makeBarrier(o){
+  const g=new THREE.Group();
+  o.block.forEach(l=>{
+    const b=new THREE.Mesh(new THREE.BoxGeometry(2.25,3.3,0.55), warnMat(0xff5a2a));
+    b.position.set(LANE_X[l],1.65,0); g.add(b);
+    // hazard chevron strips
+    const s=new THREE.Mesh(new THREE.BoxGeometry(2.25,0.18,0.02),
+      new THREE.MeshBasicMaterial({color:0xffc24a}));
+    s.position.set(LANE_X[l],2.4,0.29); g.add(s);
+    const s2=s.clone(); s2.position.y=1.0; g.add(s2);
+  });
+  g.position.z=o.z; return g;
+}
+function makeBeam(o){
+  const g=new THREE.Group();
+  const bar=new THREE.Mesh(new THREE.BoxGeometry(9.4,0.7,0.5), warnMat(0xffb020));
+  bar.position.set(0,1.65,0); g.add(bar);           // bottom ~1.3 -> slide under
+  [-4.6,4.6].forEach(x=>{ const p=new THREE.Mesh(new THREE.BoxGeometry(0.35,3.4,0.35),
+    warnMat(0x40464f)); p.position.set(x,1.7,0); g.add(p); });
+  const glow=new THREE.Mesh(new THREE.BoxGeometry(9.4,0.08,0.02),new THREE.MeshBasicMaterial({color:0xffe08a}));
+  glow.position.set(0,1.32,0.27); g.add(glow);
+  g.position.z=o.z; return g;
+}
+function makeRail(o){
+  const g=new THREE.Group();
+  const bar=new THREE.Mesh(new THREE.BoxGeometry(9.4,0.16,0.18),
+    new THREE.MeshStandardMaterial({color:0x8fa4b4,metalness:0.85,roughness:0.3,emissive:0x1a90ff,emissiveIntensity:0.35}));
+  bar.position.set(0,1.0,0); g.add(bar);
+  for(let x=-4.4;x<=4.4;x+=2.2){ const p=new THREE.Mesh(new THREE.BoxGeometry(0.12,1.0,0.12),
+    new THREE.MeshStandardMaterial({color:0x6a7a88,metalness:0.8,roughness:0.4}));
+    p.position.set(x,0.5,0); g.add(p); }
+  g.position.z=o.z; return g;
+}
+function makeGapMarker(gp){
+  const g=new THREE.Group();
+  [gp[0],gp[1]].forEach(z=>{
+    const s=new THREE.Mesh(new THREE.BoxGeometry(ROOF_W,0.06,0.5),
+      new THREE.MeshBasicMaterial({color:0xff5a3a}));
+    s.position.set(0,0.06,z); g.add(s);
+  });
+  return g;
+}
+
+function spawnObstacleMesh(o){
+  let m=null;
+  if(o.type==='barrier') m=makeBarrier(o);
+  else if(o.type==='beam') m=makeBeam(o);
+  else if(o.type==='rail') m=makeRail(o);
+  if(m){ o.mesh=m; scene.add(m); }
+}
+
+// ---------- beacon + final platform ----------
+let finishPlatform=null;
+function buildBeacon(){
+  beacon.x=0; beacon.z=360;
+  const g=new THREE.Group();
+  // mast
+  const mast=new THREE.Mesh(new THREE.CylinderGeometry(0.35,0.55,14,10),
+    new THREE.MeshStandardMaterial({color:0x2a3340,metalness:0.6,roughness:0.5}));
+  mast.position.y=7; g.add(mast);
+  for(let k=0;k<3;k++){ const ring=new THREE.Mesh(new THREE.TorusGeometry(1.0-k*0.15,0.07,6,20),
+    new THREE.MeshStandardMaterial({color:0x334, metalness:0.5,roughness:0.5}));
+    ring.rotation.x=Math.PI/2; ring.position.y=4+k*3; g.add(ring); }
+  // orb
+  beacon.orbMat=new THREE.MeshStandardMaterial({color:0x0a2b33,emissive:0x16e0ff,emissiveIntensity:0.15});
+  beacon.orb=new THREE.Mesh(new THREE.SphereGeometry(1.1,24,18),beacon.orbMat);
+  beacon.orb.position.y=14; g.add(beacon.orb);
+  // glow sprite
+  beacon.glow=makeGlowSprite(0x7ff0ff,10); beacon.glow.position.y=14; beacon.glow.material.opacity=0; g.add(beacon.glow);
+  // light beam
+  beacon.beamMat=new THREE.MeshBasicMaterial({color:0x8ff6ff,transparent:true,opacity:0,
+    blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide});
+  beacon.beam=new THREE.Mesh(new THREE.CylinderGeometry(0.6,2.2,120,16,1,true),beacon.beamMat);
+  beacon.beam.position.y=60; g.add(beacon.beam);
+  // point light
+  beacon.light=new THREE.PointLight(0x9ff0ff,0,180,2); beacon.light.position.y=14; g.add(beacon.light);
+  g.position.set(beacon.x,0,beacon.z); scene.add(g);
+  beacon.group=g;
+
+  // final platform (solid, wide)
+  finishPlatform=new THREE.Mesh(new THREE.BoxGeometry(16,2,40),
+    new THREE.MeshStandardMaterial({color:0x2a3444,roughness:0.9,emissive:0x0a2030,emissiveIntensity:0.2}));
+  finishPlatform.position.set(0,-1,372); finishPlatform.visible=false; scene.add(finishPlatform);
+}
+function makeGlowSprite(color,size){
+  const c=document.createElement('canvas'); c.width=c.height=128;
+  const g=c.getContext('2d'); const grd=g.createRadialGradient(64,64,0,64,64,64);
+  grd.addColorStop(0,'rgba(255,255,255,1)'); grd.addColorStop(0.3,'rgba(160,240,255,0.7)');
+  grd.addColorStop(1,'rgba(120,220,255,0)'); g.fillStyle=grd; g.fillRect(0,0,128,128);
+  const t=new THREE.CanvasTexture(c);
+  const s=new THREE.Sprite(new THREE.SpriteMaterial({map:t,color:color,transparent:true,
+    blending:THREE.AdditiveBlending,depthWrite:false})); s.scale.set(size,size,1); return s;
+}
+
+// ---------- expanding wave ring on the city ----------
+function buildWave(){
+  wave.radius=0; wave.active=false;
+  wave.mesh=new THREE.Mesh(new THREE.RingGeometry(0.96,1,64),
+    new THREE.MeshBasicMaterial({color:0x8ff6ff,transparent:true,opacity:0,
+      blending:THREE.AdditiveBlending,side:THREE.DoubleSide,depthWrite:false}));
+  wave.mesh.rotation.x=-Math.PI/2; wave.mesh.position.set(beacon.x,0.4,beacon.z); scene.add(wave.mesh);
+}
+
+// ---------- surprise: luminous flock crossing the skyline ----------
+function buildFlock(){
+  flock=new THREE.Group();
+  const mat=new THREE.MeshBasicMaterial({color:0x8ff0ff,transparent:true,opacity:0.9,fog:true});
+  const geo=new THREE.ConeGeometry(0.9,3.2,4);
+  flock.birds=[];
+  for(let i=0;i<34;i++){
+    const b=new THREE.Mesh(geo,mat);
+    const row=Math.floor(i/2), s=(i%2===0)?-1:1;
+    b.userData={off:new THREE.Vector3(s*row*2.2, row*0.9, -row*2.6), flap:Math.random()*6.28};
+    flock.add(b); flock.birds.push(b);
+  }
+  flock.glow=makeGlowSprite(0x9ff6ff,6); flock.add(flock.glow);
+  flock.visible=false; scene.add(flock);
+  flock.t=0; flock.active=false; flock.nextTrigger=150;
+}
+function updateFlock(dt){
+  // trigger a flyby as the courier passes certain distances, and during victory
+  if(!flock.active && (player.z>flock.nextTrigger || state==='finish')){
+    flock.active=true; flock.t=0; flock.visible=true;
+    flock.nextTrigger=player.z+180+Math.random()*120;
+    flock.dir=(Math.random()<0.5)?1:-1;
+    flock.baseZ=player.z+120;
+  }
+  if(!flock.active) return;
+  flock.t+=dt;
+  const d=flock.dir, p=flock.t;
+  const lead=new THREE.Vector3(d*(140-p*52), 34+Math.sin(p*0.7)*9, flock.baseZ - p*8 + Math.sin(p*0.5)*18);
+  flock.position.copy(lead);
+  flock.rotation.y=Math.atan2(-d, -0.2);
+  flock.birds.forEach(b=>{
+    b.position.copy(b.userData.off);
+    b.userData.flap+=dt*14;
+    b.rotation.z=Math.PI+Math.sin(b.userData.flap)*0.5;
+    b.rotation.x=Math.PI/2;
+  });
+  if(p>6){ flock.active=false; flock.visible=false; }
+}
+
+// ============================================================
+//  COURIER — articulated human-shaped runner
+// ============================================================
+function limb(len,r0,r1,mat){
+  const g=new THREE.Group();
+  const cyl=new THREE.Mesh(new THREE.CylinderGeometry(r1,r0,len,8),mat);
+  cyl.position.y=-len/2; g.add(cyl);
+  const cap=new THREE.Mesh(new THREE.SphereGeometry(r1,8,6),mat); cap.position.y=-len; g.add(cap);
+  g.userData.len=len; return g;
+}
+function buildCourier(){
+  const suit=new THREE.MeshStandardMaterial({color:0x16313d,roughness:0.6,metalness:0.2});
+  const dark=new THREE.MeshStandardMaterial({color:0x0e1a22,roughness:0.7,metalness:0.2});
+  const skin=new THREE.MeshStandardMaterial({color:0xcf9f78,roughness:0.7});
+  const accent=new THREE.MeshStandardMaterial({color:0x0a2630,emissive:0x1fe0ff,emissiveIntensity:1.1,roughness:0.4});
+
+  const root=new THREE.Group();           // at feet, z=forward
+  const hips=new THREE.Group(); hips.position.y=0.95; root.add(hips);
+
+  // torso
+  const torso=new THREE.Group(); hips.add(torso);
+  const chest=new THREE.Mesh(new THREE.BoxGeometry(0.52,0.62,0.3),suit);
+  chest.position.y=0.33; torso.add(chest);
+  const abdo=new THREE.Mesh(new THREE.BoxGeometry(0.42,0.3,0.26),dark);
+  abdo.position.y=0.05; torso.add(abdo);
+  // chest accent stripe
+  const stripe=new THREE.Mesh(new THREE.BoxGeometry(0.1,0.5,0.02),accent);
+  stripe.position.set(0,0.33,0.16); torso.add(stripe);
+  // neck + head
+  const neck=new THREE.Mesh(new THREE.CylinderGeometry(0.08,0.1,0.1,8),skin); neck.position.y=0.66; torso.add(neck);
+  const head=new THREE.Mesh(new THREE.SphereGeometry(0.17,16,12),skin); head.position.y=0.82; torso.add(head);
+  const hood=new THREE.Mesh(new THREE.SphereGeometry(0.2,14,10,0,6.28,0,2.0),dark);
+  hood.position.y=0.84; hood.rotation.x=-0.2; torso.add(hood);
+  const visor=new THREE.Mesh(new THREE.BoxGeometry(0.26,0.05,0.04),accent);
+  visor.position.set(0,0.84,0.15); torso.add(visor);
+
+  // power cell on back (story + glow + readability)
+  const cellMat=new THREE.MeshStandardMaterial({color:0x08202a,emissive:0x29f0d0,emissiveIntensity:1.3,roughness:0.3});
+  const cell=new THREE.Mesh(new THREE.BoxGeometry(0.3,0.4,0.18),cellMat);
+  cell.position.set(0,0.34,-0.2); torso.add(cell);
+  const cellGlow=makeGlowSprite(0x4affd8,1.25); cellGlow.position.set(0,0.3,-0.32);
+  cellGlow.material.opacity=0.85; torso.add(cellGlow);
+
+  // shoulders -> arms
+  function arm(side){
+    const sh=new THREE.Group(); sh.position.set(0.3*side,0.55,0); torso.add(sh);
+    const up=limb(0.3,0.09,0.07,suit); sh.add(up);
+    const el=new THREE.Group(); el.position.y=-0.3; up.add(el);
+    const fo=limb(0.3,0.07,0.055,skin); el.add(fo);
+    const band=new THREE.Mesh(new THREE.CylinderGeometry(0.085,0.085,0.06,8),accent);
+    band.position.y=-0.03; up.add(band);
+    return {sh,el};
+  }
+  const armL=arm(1), armR=arm(-1);
+
+  // hips -> legs
+  function leg(side){
+    const hp=new THREE.Group(); hp.position.set(0.14*side,0,0); hips.add(hp);
+    const th=limb(0.46,0.12,0.09,suit); hp.add(th);
+    const kn=new THREE.Group(); kn.position.y=-0.46; th.add(kn);
+    const sh=limb(0.46,0.09,0.06,dark); kn.add(sh);
+    const foot=new THREE.Mesh(new THREE.BoxGeometry(0.14,0.1,0.34),dark);
+    foot.position.set(0,-0.46+0.03,0.1); sh.add(foot);
+    const band=new THREE.Mesh(new THREE.CylinderGeometry(0.095,0.095,0.05,8),accent);
+    band.position.y=-0.44; th.add(band);
+    return {hp,kn,sh,foot};
+  }
+  const legL=leg(1), legR=leg(-1);
+
+  scene.add(root);
+  courier={root,hips,torso,head,armL,armR,legL,legR};
+}
+
+// ---------- pose the courier each frame ----------
+function poseCourier(dt){
+  const c=courier;
+  const run = state==='run'||state==='finish';
+  // run cadence from distance (footfalls matched to forward speed)
+  const cycleDist=4.2;
+  if(run && !player.airborne && !player.sliding){
+    player.runPhase += (player.speed*dt)*(Math.PI*2/cycleDist);
+  } else if(state==='ready'){
+    player.runPhase += dt*2.2; // gentle idle sway
+  }
+  const p=player.runPhase;
+
+  // defaults
+  let hipsY=0.95, bodyRot=0.16, bodyRoll=0, bodyYaw=0;
+  let tL=0,tR=0,kL=0,kR=0, sL=0,sR=0, eL=1.0,eR=1.0;
+
+  if(state==='ready'){
+    // idle: subtle breathing / ready crouch
+    hipsY=0.95+Math.sin(p)*0.01; bodyRot=0.05;
+    tL=0.08; tR=0.08; kL=0.12; kR=0.12; sL=0.2; sR=-0.2; eL=0.7; eR=0.7;
+  }
+  else if(player.sliding){
+    // feet-first baseball slide: body reclined low, legs driving forward
+    hipsY=0.34;
+    bodyRot=-0.45;               // chest tips back relative to hips
+    tL=1.3; tR=1.05;             // thighs kick forward
+    kL=0.3; kR=0.55;             // trailing knee tucks
+    sL=-1.9; sR=-1.6; eL=0.4; eR=0.4;  // arms swept back
+    c.root.rotation.x=-1.0;      // whole body laid back into the slide
+  }
+  else if(player.vault>0){
+    // vault: hand plant + legs tuck over the rail
+    const v=1-clamp(player.vault/0.5,0,1); // 0..1 progress
+    hipsY=1.05+Math.sin(v*Math.PI)*0.5;
+    bodyRot=0.5+Math.sin(v*Math.PI)*0.4;
+    // right arm plants down
+    sR=-2.5+Math.sin(v*Math.PI)*0.6; eR=0.2;
+    sL=-0.6; eL=1.4;
+    tL=-1.3; tR=-0.9; kL=1.7; kR=1.9;
+    c.root.rotation.x=0;
+  }
+  else if(player.airborne){
+    // jump / fall tuck; reach legs on descent
+    const asc=player.vy>0;
+    hipsY=0.98;
+    bodyRot=asc?0.28:0.12;
+    tL=asc?-0.7:0.5; tR=asc?-0.5:0.7; kL=asc?1.4:0.5; kR=asc?1.2:0.4;
+    sL=asc?-1.8:-0.6; sR=asc?-1.6:-1.0; eL=1.3; eR=1.3;
+    c.root.rotation.x=0;
+  }
+  else if(run){
+    // fluid running cycle
+    const sw=0.95;
+    tL=Math.sin(p)*sw; tR=Math.sin(p+Math.PI)*sw;
+    // knee flex: bend as thigh moves back / during recovery
+    kL=Math.max(0,-Math.sin(p-0.6))*1.5+0.2;
+    kR=Math.max(0,-Math.sin(p+Math.PI-0.6))*1.5+0.2;
+    // arms counter-swing
+    sL=Math.sin(p+Math.PI)*0.9; sR=Math.sin(p)*0.9;
+    eL=1.0+Math.max(0,Math.sin(p))*0.5; eR=1.0+Math.max(0,Math.sin(p+Math.PI))*0.5;
+    // vertical bob + footfall compression
+    hipsY=0.95 - Math.abs(Math.sin(p))*0.06;
+    bodyRoll=Math.sin(p)*0.04; bodyYaw=Math.sin(p)*0.05;
+    bodyRot=0.2+Math.abs(Math.sin(p))*0.03;
+    c.root.rotation.x=0;
+    // footstep sound at each plant
+    const fp=Math.floor((p)/Math.PI);
+    if(fp!==player.footPrev){ player.footPrev=fp; if(run) sfx.foot(); }
+  }
+  else if(state==='dead'){
+    // crumpled stumble
+    hipsY=0.5; bodyRot=0.9; tL=1.0; tR=0.3; kL=1.3; kR=0.8; sL=1.2; sR=0.6;
+    c.root.rotation.x=lerp(c.root.rotation.x,0.3,0.1);
+  }
+
+  // landing squash
+  if(player.landSquash>0){
+    const s=player.landSquash/0.18;
+    hipsY-=0.18*s; kL+=0.9*s; kR+=0.9*s; bodyRot+=0.15*s;
+  }
+
+  // apply
+  c.hips.position.y=lerp(c.hips.position.y,hipsY,0.5);
+  c.torso.rotation.x=lerp(c.torso.rotation.x,bodyRot,0.4);
+  c.torso.rotation.z=bodyRoll; c.torso.rotation.y=bodyYaw;
+  c.legL.hp.rotation.x=tL; c.legR.hp.rotation.x=tR;
+  c.legL.kn.rotation.x=kL; c.legR.kn.rotation.x=kR;
+  c.armL.sh.rotation.x=sL; c.armR.sh.rotation.x=sR;
+  c.armL.el.rotation.x=eL; c.armR.el.rotation.x=eR;
+
+  // world placement
+  c.root.position.set(player.x,player.y,player.z);
+  // face forward (+z)
+  c.root.rotation.y=Math.PI;
+  if(!player.sliding && player.vault<=0 && !player.airborne && state!=='dead') c.root.rotation.x=0;
+}
+
+// ============================================================
+//  COURSE SETUP
+// ============================================================
+function clearObstacles(){
+  obstacles.forEach(o=>{ if(o.mesh){ scene.remove(o.mesh); } });
+  obstacles.length=0; gaps.length=0;
+  if(flock){ flock.active=false; flock.visible=false; }
+}
+function resetFixed(){
+  mode='fixed';
+  clearObstacles();
+  const C=fixedCourse();
+  C.gaps.forEach(g=>{ gaps.push(g.slice()); const gm=makeGapMarker(g); scene.add(gm);
+    obstacles.push({type:'gapmark',z:g[0],mesh:gm,passed:true}); });
+  C.obstacles.forEach(o=>{ const ob=Object.assign({passed:false},o); spawnObstacleMesh(ob); obstacles.push(ob); });
+  obstacles.sort((a,b)=>a.z-b.z);
+  finishPlatform.visible=true;
+  beacon.group.visible=true;
+  resetPlayer();
+  flock.nextTrigger=150;
+  state='ready'; showPanel('pReady');
+  setHud();
+}
+function startEndless(){
+  mode='endless';
+  clearObstacles();
+  finishPlatform.visible=false; beacon.group.visible=false;
+  resetPlayer();
+  endlessGenZ=30; endlessSpacing=24;
+  flock.nextTrigger=120;
+  // pre-generate
+  while(endlessGenZ < player.z+160) genEndless();
+  cityWake=0; wave.active=false; wave.radius=0; wave.mesh.material.opacity=0;
+  state='run'; startT=performance.now(); runTime=0;
+  hidePanels(); audioInit(); sfx.start();
+  setHud();
+}
+function genEndless(){
+  const z=endlessGenZ;
+  const r=Math.random();
+  let o;
+  if(r<0.3){            // barrier, random open lane
+    const open=Math.floor(Math.random()*3);
+    const block=[0,1,2].filter(l=>l!==open);
+    o={type:'barrier',z:z,block:block,passed:false};
+  } else if(r<0.52){    // beam -> slide
+    o={type:'beam',z:z,passed:false};
+  } else if(r<0.72){    // rail -> vault
+    o={type:'rail',z:z,passed:false};
+  } else {              // gap -> jump
+    const w=4+Math.random()*1.5;
+    gaps.push([z,z+w]);
+    const gm=makeGapMarker([z,z+w]); scene.add(gm);
+    o={type:'gapmark',z:z,mesh:gm,passed:true};
+    endlessGenZ += w;
+  }
+  if(o.type!=='gapmark') spawnObstacleMesh(o);
+  obstacles.push(o);
+  obstacles.sort((a,b)=>a.z-b.z);
+  endlessGenZ += endlessSpacing;
+}
+function cullEndless(){
+  for(let i=obstacles.length-1;i>=0;i--){
+    const o=obstacles[i];
+    if(o.z < player.z-30){
+      if(o.mesh) scene.remove(o.mesh);
+      obstacles.splice(i,1);
+    }
+  }
+  for(let i=gaps.length-1;i>=0;i--){ if(gaps[i][1]<player.z-25) gaps.splice(i,1); }
+}
+function resetPlayer(){
+  player.x=0;player.y=0;player.z=0;player.vy=0;player.lane=1;player.targetX=0;
+  player.airborne=false;player.sliding=false;player.slideT=0;player.vault=0;player.prevZ=0;
+  player.runPhase=0;player.footPrev=0;player.landSquash=0;player.stumble=0;player.speed=BASE_SPEED;
+  cityWake=0; wave.active=false; wave.radius=0; wave.mesh.material.opacity=0;
+  beacon.orbMat.emissiveIntensity=0.15; beacon.light.intensity=0;
+  beacon.glow.material.opacity=0; beacon.beamMat.opacity=0;
+}
+
+// ============================================================
+//  INPUT
+// ============================================================
+function bindKeys(){
+  window.addEventListener('keydown',e=>{
+    const k=e.key.toLowerCase();
+    if(['arrowleft','arrowright','arrowup','arrowdown',' ','spacebar'].includes(k)) e.preventDefault();
+
+    if(k==='r'){ resetFixed(); return; }
+    if(k==='e'){ if(state==='victory' || (endlessUnlocked && (state==='dead'||state==='ready'))) startEndless(); return; }
+
+    if(k===' '||k==='spacebar'){
+      if(state==='ready'){ startRun(); return; }
+      if(state==='run' && !player.airborne){ doJump(); }
+      return;
+    }
+    if(state==='run'){
+      if(k==='a'||k==='arrowleft'){ player.lane=Math.max(0,player.lane-1); player.targetX=LANE_X[player.lane]; }
+      else if(k==='d'||k==='arrowright'){ player.lane=Math.min(2,player.lane+1); player.targetX=LANE_X[player.lane]; }
+      else if(k==='s'||k==='arrowdown'){ doSlide(); }
+    }
+  });
+}
+function startRun(){
+  audioInit(); sfx.start();
+  state='run'; startT=performance.now(); runTime=0;
+  hidePanels(); setHud();
+}
+function doJump(){
+  if(player.airborne) return;
+  player.sliding=false; player.slideT=0;
+  player.airborne=true; player.vy=JUMP_V;
+  // vault if a rail is just ahead
+  let vault=false;
+  for(const o of obstacles){ if(o.type==='rail' && !o.passed && o.z>player.z && o.z<player.z+3.2){ vault=true; break; } }
+  if(vault){ player.vault=0.5; sfx.vault(); } else sfx.jump();
+}
+function doSlide(){
+  if(player.airborne||player.sliding) return;
+  player.sliding=true; player.slideT=SLIDE_T; sfx.slide();
+}
+
+// ============================================================
+//  PHYSICS STEP  (fixed timestep, frame-rate independent)
+// ============================================================
+function physics(dt){
+  if(state==='run'){
+    runTime=(performance.now()-startT)/1000;
+    player.prevZ=player.z;
+    player.z += player.speed*dt;
+    if(mode==='endless'){
+      player.speed = BASE_SPEED + Math.min(6, player.z*0.009);
+      if(endlessGenZ < player.z+160) genEndless();
+      cullEndless();
+    }
+    // lane smoothing
+    player.x += (player.targetX-player.x)*Math.min(1,dt*13);
+
+    // slide timer
+    if(player.sliding){ player.slideT-=dt; if(player.slideT<=0){ player.sliding=false; } }
+    if(player.vault>0){ player.vault-=dt; if(player.vault<0) player.vault=0; }
+    if(player.landSquash>0) player.landSquash-=dt;
+
+    // vertical / ground
+    const groundHere=!isGapZ(player.z);
+    if(!player.airborne){
+      if(groundHere){ player.y=0; }
+      else { player.airborne=true; player.vy=0; }   // ran off an edge into a gap
+    }
+    if(player.airborne){
+      const yB=player.y;
+      player.y += player.vy*dt; player.vy -= GRAV*dt;
+      // land ONLY when descending onto the roof from above it (yB>0).
+      // If the body is already below the roofline it has fallen past the
+      // edge into a gap and cannot re-land on top -> it keeps falling.
+      if(player.vy<=0 && yB>0.001 && player.y<=0 && groundHere){
+        player.y=0; player.vy=0; player.airborne=false;
+        player.landSquash=0.18; sfx.land();
+      }
+      if(player.y<FAIL_Y){ startFall(); }
+    }
+
+    // obstacle crossings
+    checkCrossings();
+
+    // finish / best for endless
+    if(mode==='endless'){
+      if(player.z>bestDist){ bestDist=player.z; localStorage.setItem('skyline_best',bestDist.toFixed(0)); }
+    }
+  }
+  else if(state==='fall'){
+    player.z += player.speed*dt*0.4;
+    player.y += player.vy*dt; player.vy -= GRAV*dt;
+    player.root && 0;
+    if(player.y<-60){ showDead('You missed the gap.'); }
+  }
+  else if(state==='finish'){
+    finishStep(dt);
+  }
+}
+
+function checkCrossings(){
+  for(const o of obstacles){
+    if(o.passed) continue;
+    if(player.prevZ < o.z && o.z <= player.z){
+      if(o.type==='barrier'){
+        // blocked x interval(s)
+        let hit=false;
+        for(const l of o.block){
+          const cx=LANE_X[l];
+          if(player.x+0.42 > cx-1.15 && player.x-0.42 < cx+1.15){ hit=true; break; }
+        }
+        if(hit){ o.passed=true; return endHit('Slammed into a barrier.'); }
+        o.passed=true;
+      }
+      else if(o.type==='beam'){
+        if(!player.sliding){ o.passed=true; return endHit('Clipped the beam — should have slid.'); }
+        o.passed=true;
+      }
+      else if(o.type==='rail'){
+        if(!player.airborne){ o.passed=true; return endHit('Hit the rail — needed to vault.'); }
+        o.passed=true;
+      }
+      else if(o.type==='finish'){
+        o.passed=true; beginFinish();
+      }
+    }
+  }
+}
+
+function endHit(msg){ sfx.crash(); showDead(msg); }
+function startFall(){ state='fall'; player.vy=Math.min(player.vy,-2); sfx.fall(); }
+function showDead(msg){
+  state='dead';
+  document.getElementById('deadMsg').textContent=msg;
+  const d=Math.max(0,player.z).toFixed(0);
+  let s='Distance reached: <b>'+d+' m</b>';
+  if(mode==='endless') s+='<br>Best: <b>'+bestDist.toFixed(0)+' m</b>';
+  document.getElementById('deadStats').innerHTML=s;
+  showPanel('pDead');
+}
+
+// ---------- finish cinematic ----------
+function beginFinish(){
+  if(state==='finish'||state==='victory') return;
+  finishTime=runTime;                 // locked at the instant of reaching 360 m
+  state='finish'; finishWall=performance.now();
+  sfx.beacon();
+  player.airborne=false; player.vy=0; player.y=0;
+}
+function finishStep(dt){
+  const t=(performance.now()-finishWall)/1000;
+  // arrive: decelerate onto platform toward the beacon base
+  const decel=clamp(1-t/1.0,0,1);
+  player.speed=BASE_SPEED*decel;
+  if(player.z<363){ player.z += player.speed*dt; }
+  player.x += (0-player.x)*Math.min(1,dt*4);
+  // run anim slows then holds
+  if(player.speed>0.2) player.runPhase += (player.speed*dt)*(Math.PI*2/4.2);
+
+  // ignite beacon
+  const ig=clamp((t-0.3)/1.2,0,1);
+  beacon.orbMat.emissiveIntensity=lerp(0.15,3.2,ig);
+  beacon.light.intensity=lerp(0,2.6,ig);
+  beacon.glow.material.opacity=ig;
+  beacon.glow.scale.setScalar(10+Math.sin(t*4)*1.2);
+  beacon.beamMat.opacity=ig*0.5;
+
+  // wave of light across the skyline
+  if(t>0.5){ wave.active=true; }
+  if(wave.active){
+    wave.radius += dt*95;
+    cityWake=clamp((t-0.5)/3,0,1);
+    const op=clamp(1-wave.radius/420,0,0.8);
+    wave.mesh.material.opacity=op;
+    wave.mesh.scale.set(wave.radius,wave.radius,1);
+  }
+  // brighten scene as the city wakes
+  moonLight.intensity=lerp(0.5,0.9,cityWake);
+  scene.fog.color.setHex(0x0a0e1a);
+  scene.fog.color.lerp(new THREE.Color(0x15223a),cityWake);
+
+  if(t>=4.6) toVictory();
+}
+function toVictory(){
+  state='victory'; endlessUnlocked=true;
+  sfx.victory();
+  const best=parseFloat(localStorage.getItem('skyline_bestTime')||'0')||0;
+  let bt='';
+  if(best===0||finishTime<best){ localStorage.setItem('skyline_bestTime',finishTime.toFixed(2)); bt=' (new best!)'; }
+  else bt=' · best '+best.toFixed(2)+'s';
+  document.getElementById('vicStats').innerHTML=
+    'The last power cell is delivered.<br>Finish time <b>'+finishTime.toFixed(2)+' s</b>'+bt;
+  showPanel('pVictory');
+}
+
+// ============================================================
+//  CAMERA
+// ============================================================
+function updateCamera(dt){
+  let desired=new THREE.Vector3(), look=new THREE.Vector3();
+  if(state==='finish'||state==='victory'){
+    // cinematic wide shot of the beacon + waking city, kept unobstructed
+    const t=state==='victory'?4.6:(performance.now()-finishWall)/1000;
+    const orbit=clamp(t/4,0,1);
+    desired.set(beacon.x+lerp(0,9,orbit), 7+lerp(0,5,orbit), player.z-9-lerp(0,6,orbit));
+    look.set(beacon.x, 7, beacon.z-2);
+  } else {
+    desired.set(player.x*0.6, player.y*0.5+4.3, player.z-7.6);
+    look.set(player.x*0.4, player.y*0.4+1.4, player.z+5);
+  }
+  const k=1-Math.exp(-(state==='ready'?6:8)*dt);
+  camera.position.lerp(desired,k);
+  // smooth look
+  if(!camera.userData.look) camera.userData.look=look.clone();
+  camera.userData.look.lerp(look,k);
+  camera.lookAt(camera.userData.look);
+}
+
+// ============================================================
+//  HUD
+// ============================================================
+function setHud(){
+  const bestBox=document.getElementById('best');
+  if(mode==='endless'){
+    bestBox.innerHTML='ENDLESS NIGHT<br>Best <b>'+bestDist.toFixed(0)+' m</b>';
+  } else {
+    const bt=parseFloat(localStorage.getItem('skyline_bestTime')||'0')||0;
+    bestBox.innerHTML='THE RELAY · 360 m'+(bt?('<br>Best <b>'+bt.toFixed(2)+' s</b>'):'');
+  }
+  const hint=document.getElementById('hint');
+  if(state==='ready') hint.innerHTML='<span>Space</span> run · <span>Space</span> jump/vault · <span>A D</span>/<span>← →</span> lanes · <span>S</span> slide · <span>R</span> reset';
+  else if(state==='run') hint.innerHTML='<span>Space</span> jump/vault · <span>A D</span> lanes · <span>S</span> slide · <span>R</span> reset';
+  else hint.innerHTML='<span>R</span> reset'+(endlessUnlocked?' · <span>E</span> endless':'');
+}
+function updateHud(){
+  const d=document.getElementById('dist');
+  const m=Math.max(0,state==='finish'||state==='victory'?360:player.z);
+  d.firstChild.textContent=Math.floor(m);
+}
+function showPanel(id){ hidePanels(); document.getElementById(id).classList.remove('hidden'); setHud(); }
+function hidePanels(){ ['pReady','pDead','pVictory'].forEach(i=>document.getElementById(i).classList.add('hidden')); setHud(); }
+
+// ============================================================
+//  MAIN LOOP
+// ============================================================
+let last=0, acc=0;
+function frame(now){
+  requestAnimationFrame(frame);
+  if(!last) last=now;
+  let dt=(now-last)/1000; last=now;
+  if(dt>0.1) dt=0.1;
+  acc+=dt;
+  let steps=0;
+  while(acc>=STEP && steps<8){ physics(STEP); acc-=STEP; steps++; }
+  if(acc>STEP) acc=0;
+
+  updateRoof();
+  updateCity();
+  poseCourier(dt);
+  updateCamera(dt);
+  updateFlock(dt);
+  updateHud();
+
+  // searchlight / idle beacon shimmer during gameplay
+  if(stars) stars.rotation.y += dt*0.002;
+
+  renderer.render(scene,camera);
+}
+
+// go
+if(document.readyState==='loading') window.addEventListener('DOMContentLoaded',init);
+else init();
+
+})();
+</script>
+</body>
+</html>

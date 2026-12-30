@@ -1,0 +1,1726 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SKYLINE RELAY</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{overflow:hidden;background:#000;font-family:'Segoe UI',system-ui,sans-serif;color:#fff;user-select:none}
+canvas{display:block}
+#ui{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none}
+#hud{position:absolute;top:20px;left:0;width:100%;display:flex;justify-content:space-between;padding:0 30px;opacity:0;transition:opacity .4s}
+#hud.show{opacity:1}
+#distance{font-size:28px;font-weight:700;letter-spacing:2px;text-shadow:0 0 10px rgba(0,180,255,.6)}
+#speed-display{font-size:16px;color:rgba(255,255,255,.6);margin-top:4px}
+#best-display{font-size:16px;color:rgba(255,200,50,.8);margin-top:4px}
+#controls-hint{position:absolute;bottom:30px;left:50%;transform:translateX(-50%);font-size:14px;color:rgba(255,255,255,.5);letter-spacing:1px;text-align:center;line-height:1.8;transition:opacity .4s}
+#start-screen{position:absolute;top:0;left:0;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:auto;z-index:10}
+#start-screen h1{font-size:72px;font-weight:900;letter-spacing:8px;background:linear-gradient(135deg,#00b4ff,#ff6b35);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;text-shadow:none;margin-bottom:10px}
+#start-screen .subtitle{font-size:18px;color:rgba(255,255,255,.5);letter-spacing:4px;margin-bottom:50px}
+#start-screen .prompt{font-size:22px;color:rgba(255,255,255,.8);letter-spacing:2px;animation:pulse 2s ease-in-out infinite}
+#start-screen .story{max-width:500px;text-align:center;font-size:14px;color:rgba(255,255,255,.35);line-height:1.8;margin-bottom:40px}
+@keyframes pulse{0%,100%{opacity:.8}50%{opacity:.3}}
+#result-screen{position:absolute;top:0;left:0;width:100%;height:100%;display:none;flex-direction:column;align-items:center;justify-content:center;pointer-events:auto;z-index:10}
+#result-screen h2{font-size:48px;font-weight:800;letter-spacing:4px;margin-bottom:20px}
+#result-screen .time{font-size:36px;color:#00b4ff;margin-bottom:10px}
+#result-screen .sub{font-size:16px;color:rgba(255,255,255,.5);margin-bottom:30px}
+#result-screen .prompt{font-size:18px;color:rgba(255,255,255,.7);letter-spacing:2px;animation:pulse 2s ease-in-out infinite}
+#fail-screen{position:absolute;top:0;left:0;width:100%;height:100%;display:none;flex-direction:column;align-items:center;justify-content:center;pointer-events:auto;z-index:10}
+#fail-screen h2{font-size:48px;font-weight:800;letter-spacing:4px;color:#ff4444;margin-bottom:20px}
+#fail-screen .sub{font-size:18px;color:rgba(255,255,255,.5);margin-bottom:30px}
+#fail-screen .prompt{font-size:18px;color:rgba(255,255,255,.7);letter-spacing:2px;animation:pulse 2s ease-in-out infinite}
+.fade-in{animation:fadeIn .6s ease forwards}
+@keyframes fadeIn{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:translateY(0)}}
+</style>
+</head>
+<body>
+<div id="ui">
+  <div id="hud">
+    <div>
+      <div id="distance">0 m</div>
+      <div id="speed-display"></div>
+      <div id="best-display"></div>
+    </div>
+    <div style="text-align:right">
+      <div id="mode-display" style="font-size:16px;color:rgba(255,255,255,.5)"></div>
+    </div>
+  </div>
+  <div id="controls-hint">
+    A/D or Arrows — Lane &nbsp;|&nbsp; SPACE — Jump / Vault &nbsp;|&nbsp; S / Down — Slide &nbsp;|&nbsp; R — Reset
+  </div>
+  <div id="start-screen">
+    <h1>SKYLINE RELAY</h1>
+    <div class="subtitle">ROOFTOP COURIER</div>
+    <div class="story">The city is dark. One power cell remains.<br>Cross the rooftops. Reach the beacon. Bring it all back.</div>
+    <div class="prompt">PRESS SPACE TO RUN</div>
+  </div>
+  <div id="result-screen">
+    <h2>CITY RESTORED</h2>
+    <div class="time" id="result-time">45.0s</div>
+    <div class="sub" id="result-sub">The lights are back.</div>
+    <div class="prompt">SPACE — Run Again &nbsp;|&nbsp; E — Endless Night</div>
+  </div>
+  <div id="fail-screen">
+    <h2>SIGNAL LOST</h2>
+    <div class="sub" id="fail-reason">You fell.</div>
+    <div class="prompt">SPACE or R — Try Again</div>
+  </div>
+</div>
+<script src="./three.min.js"></script>
+<script>
+(function(){
+"use strict";
+
+// ==================== AUDIO ====================
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+let actx = null;
+function ensureAudio(){ if(!actx) actx = new AudioCtx(); }
+
+function playSound(type){
+  ensureAudio();
+  const now = actx.currentTime;
+  const g = actx.createGain();
+  g.connect(actx.destination);
+  const o = actx.createOscillator();
+
+  if(type === 'jump'){
+    o.type = 'sine';
+    o.frequency.setValueAtTime(300, now);
+    o.frequency.exponentialRampToValueAtTime(600, now + 0.15);
+    g.gain.setValueAtTime(0.15, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    o.connect(g); o.start(now); o.stop(now + 0.2);
+  } else if(type === 'land'){
+    const buf = actx.createBuffer(1, actx.sampleRate * 0.1, actx.sampleRate);
+    const d = buf.getChannelData(0);
+    for(let i=0;i<d.length;i++) d[i] = (Math.random()*2-1) * (1 - i/d.length);
+    const src = actx.createBufferSource();
+    src.buffer = buf;
+    g.gain.setValueAtTime(0.12, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    src.connect(g); src.start(now);
+  } else if(type === 'slide'){
+    const buf = actx.createBuffer(1, actx.sampleRate * 0.3, actx.sampleRate);
+    const d = buf.getChannelData(0);
+    for(let i=0;i<d.length;i++) d[i] = (Math.random()*2-1) * 0.5 * (1 - i/d.length);
+    const src = actx.createBufferSource();
+    src.buffer = buf;
+    g.gain.setValueAtTime(0.08, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+    src.connect(g); src.start(now);
+  } else if(type === 'hit'){
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(150, now);
+    o.frequency.exponentialRampToValueAtTime(40, now + 0.3);
+    g.gain.setValueAtTime(0.2, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+    o.connect(g); o.start(now); o.stop(now + 0.3);
+  } else if(type === 'fall'){
+    o.type = 'sine';
+    o.frequency.setValueAtTime(400, now);
+    o.frequency.exponentialRampToValueAtTime(80, now + 0.8);
+    g.gain.setValueAtTime(0.15, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
+    o.connect(g); o.start(now); o.stop(now + 0.8);
+  } else if(type === 'victory'){
+    [0, 0.15, 0.3, 0.5, 0.7].forEach((t, i) => {
+      const freq = [523, 659, 784, 1047, 1319][i];
+      const oo = actx.createOscillator();
+      const gg = actx.createGain();
+      oo.type = 'sine';
+      oo.frequency.setValueAtTime(freq, now + t);
+      gg.gain.setValueAtTime(0, now + t);
+      gg.gain.linearRampToValueAtTime(0.1, now + t + 0.05);
+      gg.gain.exponentialRampToValueAtTime(0.001, now + t + 0.4);
+      oo.connect(gg); gg.connect(actx.destination);
+      oo.start(now + t); oo.stop(now + t + 0.4);
+    });
+  } else if(type === 'footstep'){
+    const buf = actx.createBuffer(1, actx.sampleRate * 0.05, actx.sampleRate);
+    const d = buf.getChannelData(0);
+    for(let i=0;i<d.length;i++) d[i] = (Math.random()*2-1) * (1 - i/d.length) * 0.3;
+    const src = actx.createBufferSource();
+    src.buffer = buf;
+    g.gain.setValueAtTime(0.04, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+    src.connect(g); src.start(now);
+  } else if(type === 'beacon'){
+    [0, 0.1, 0.2].forEach((t, i) => {
+      const oo = actx.createOscillator();
+      const gg = actx.createGain();
+      oo.type = 'sine';
+      oo.frequency.setValueAtTime(880 + i*220, now + t);
+      gg.gain.setValueAtTime(0, now + t);
+      gg.gain.linearRampToValueAtTime(0.08, now + t + 0.05);
+      gg.gain.exponentialRampToValueAtTime(0.001, now + t + 1.5);
+      oo.connect(gg); gg.connect(actx.destination);
+      oo.start(now + t); oo.stop(now + t + 1.5);
+    });
+  } else if(type === 'vault'){
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(250, now);
+    o.frequency.exponentialRampToValueAtTime(500, now + 0.1);
+    o.frequency.exponentialRampToValueAtTime(350, now + 0.2);
+    g.gain.setValueAtTime(0.12, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+    o.connect(g); o.start(now); o.stop(now + 0.25);
+  }
+}
+
+// ==================== SETUP ====================
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.4;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0a0a1a);
+scene.fog = new THREE.FogExp2(0x0a0a1a, 0.003);
+
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth/window.innerHeight, 0.5, 800);
+
+window.addEventListener('resize', ()=>{
+  camera.aspect = window.innerWidth/window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ==================== CONSTANTS ====================
+const LANE_WIDTH = 3;
+const LANES = [-LANE_WIDTH, 0, LANE_WIDTH];
+const RUN_SPEED = 8;
+const JUMP_VY = 8.5;
+const GRAVITY = -15;
+const SLIDE_DURATION = 0.875;
+const ROOF_Y = 0;
+const PLAYER_HEIGHT = 1.8;
+const FINISH_DISTANCE = 360;
+
+// Course obstacles
+const FIXED_COURSE = [
+  {type:'barrier', z:48, openLane:0},
+  {type:'gap', z1:96, z2:100},
+  {type:'beam', z:152},
+  {type:'barrier', z:208, openLane:2},
+  {type:'gap', z1:264, z2:269},
+  {type:'beam', z:288},
+  {type:'rail', z:320},
+];
+
+// ==================== MATERIALS ====================
+const matRoof = new THREE.MeshStandardMaterial({color:0x3a3a4a, roughness:0.85, metalness:0.15});
+const matRoofEdge = new THREE.MeshStandardMaterial({color:0x444460, roughness:0.7, metalness:0.3});
+const matBarrier = new THREE.MeshStandardMaterial({color:0x883333, roughness:0.5, metalness:0.4, emissive:0x220000, emissiveIntensity:0.3});
+const matBeam = new THREE.MeshStandardMaterial({color:0x666688, roughness:0.4, metalness:0.6});
+const matRail = new THREE.MeshStandardMaterial({color:0x888899, roughness:0.3, metalness:0.7});
+const matBuilding = new THREE.MeshStandardMaterial({color:0x1a1a2e, roughness:0.95, metalness:0.0});
+const matBuildingLit = new THREE.MeshStandardMaterial({color:0x2a2a3e, roughness:0.9, metalness:0.1});
+const matWindow = new THREE.MeshStandardMaterial({color:0x112233, roughness:0.5, metalness:0.3, emissive:0x000000, emissiveIntensity:0});
+const matGlow = new THREE.MeshStandardMaterial({color:0x00aaff, emissive:0x00aaff, emissiveIntensity:2, transparent:true, opacity:0.8});
+const matBeacon = new THREE.MeshStandardMaterial({color:0xffaa00, emissive:0xffaa00, emissiveIntensity:0.3, roughness:0.3, metalness:0.8});
+const matPowerCell = new THREE.MeshStandardMaterial({color:0x00ccff, emissive:0x00ccff, emissiveIntensity:1.5, transparent:true, opacity:0.9});
+
+// ==================== LIGHTING ====================
+const ambientLight = new THREE.AmbientLight(0x2a2a4a, 0.6);
+scene.add(ambientLight);
+
+const moonLight = new THREE.DirectionalLight(0x5566aa, 0.8);
+moonLight.position.set(-50, 80, -30);
+moonLight.castShadow = true;
+moonLight.shadow.mapSize.set(2048, 2048);
+moonLight.shadow.camera.near = 1;
+moonLight.shadow.camera.far = 200;
+moonLight.shadow.camera.left = -30;
+moonLight.shadow.camera.right = 30;
+moonLight.shadow.camera.top = 30;
+moonLight.shadow.camera.bottom = -30;
+scene.add(moonLight);
+
+const duskLight = new THREE.DirectionalLight(0xff6633, 0.3);
+duskLight.position.set(100, 20, -100);
+scene.add(duskLight);
+
+const hemiLight = new THREE.HemisphereLight(0x334466, 0x1a1a2a, 0.5);
+scene.add(hemiLight);
+
+const playerLight = new THREE.PointLight(0x44aaff, 1.5, 15);
+playerLight.position.set(0, 3, 2);
+scene.add(playerLight);
+
+// ==================== PLAYER BODY ====================
+function createCourier(){
+  const group = new THREE.Group();
+
+  const skinMat = new THREE.MeshStandardMaterial({color:0xd4a574, roughness:0.8, metalness:0.0});
+  const shirtMat = new THREE.MeshStandardMaterial({color:0x2255aa, roughness:0.7, metalness:0.1, emissive:0x112244, emissiveIntensity:0.4});
+  const pantsMat = new THREE.MeshStandardMaterial({color:0x2a2a2a, roughness:0.8, metalness:0.0});
+  const shoeMat = new THREE.MeshStandardMaterial({color:0xff6633, roughness:0.5, metalness:0.2, emissive:0xff4411, emissiveIntensity:0.5});
+  const gloveMat = new THREE.MeshStandardMaterial({color:0x222222, roughness:0.6, metalness:0.2});
+  const backpackMat = new THREE.MeshStandardMaterial({color:0x333344, roughness:0.6, metalness:0.3});
+
+  // Hips pivot
+  const hips = new THREE.Group();
+  hips.position.y = 0.95;
+  group.add(hips);
+
+  // Torso
+  const torsoGeo = new THREE.BoxGeometry(0.42, 0.5, 0.25);
+  const torso = new THREE.Mesh(torsoGeo, shirtMat);
+  torso.position.y = 0.35;
+  torso.castShadow = true;
+  hips.add(torso);
+
+  // Chest (broader upper torso)
+  const chestGeo = new THREE.BoxGeometry(0.48, 0.3, 0.28);
+  const chest = new THREE.Mesh(chestGeo, shirtMat);
+  chest.position.y = 0.65;
+  chest.castShadow = true;
+  hips.add(chest);
+
+  // Neck
+  const neckGeo = new THREE.CylinderGeometry(0.07, 0.08, 0.1, 8);
+  const neck = new THREE.Mesh(neckGeo, skinMat);
+  neck.position.y = 0.85;
+  hips.add(neck);
+
+  // Head
+  const headGeo = new THREE.SphereGeometry(0.13, 12, 10);
+  const head = new THREE.Mesh(headGeo, skinMat);
+  head.position.y = 0.98;
+  head.scale.set(1, 1.1, 1);
+  head.castShadow = true;
+  hips.add(head);
+
+  // Hair
+  const hairGeo = new THREE.SphereGeometry(0.14, 10, 8, 0, Math.PI*2, 0, Math.PI*0.6);
+  const hairMat = new THREE.MeshStandardMaterial({color:0x1a1a1a, roughness:0.9});
+  const hair = new THREE.Mesh(hairGeo, hairMat);
+  hair.position.y = 1.01;
+  hips.add(hair);
+
+  // Backpack
+  const bpGeo = new THREE.BoxGeometry(0.32, 0.35, 0.15);
+  const backpack = new THREE.Mesh(bpGeo, backpackMat);
+  backpack.position.set(0, 0.5, -0.2);
+  backpack.castShadow = true;
+  hips.add(backpack);
+
+  // Power cell on backpack
+  const cellGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.15, 8);
+  const cell = new THREE.Mesh(cellGeo, matPowerCell);
+  cell.position.set(0, 0.55, -0.3);
+  cell.rotation.x = Math.PI/2;
+  hips.add(cell);
+  group.userData.cell = cell;
+
+  // Straps
+  const strapGeo = new THREE.BoxGeometry(0.04, 0.4, 0.03);
+  const strapMat = new THREE.MeshStandardMaterial({color:0x444455, roughness:0.7});
+  const strapL = new THREE.Mesh(strapGeo, strapMat);
+  strapL.position.set(-0.14, 0.5, -0.05);
+  hips.add(strapL);
+  const strapR = new THREE.Mesh(strapGeo, strapMat);
+  strapR.position.set(0.14, 0.5, -0.05);
+  hips.add(strapR);
+
+  // Arms
+  function createArm(side){
+    const shoulder = new THREE.Group();
+    shoulder.position.set(side * 0.3, 0.7, 0);
+    hips.add(shoulder);
+
+    const upperGeo = new THREE.BoxGeometry(0.1, 0.3, 0.1);
+    const upper = new THREE.Mesh(upperGeo, shirtMat);
+    upper.position.y = -0.15;
+    upper.castShadow = true;
+    shoulder.add(upper);
+
+    const elbow = new THREE.Group();
+    elbow.position.y = -0.3;
+    shoulder.add(elbow);
+
+    const lowerGeo = new THREE.BoxGeometry(0.09, 0.28, 0.09);
+    const lower = new THREE.Mesh(lowerGeo, skinMat);
+    lower.position.y = -0.14;
+    lower.castShadow = true;
+    elbow.add(lower);
+
+    const handGeo = new THREE.SphereGeometry(0.05, 8, 6);
+    const hand = new THREE.Mesh(handGeo, gloveMat);
+    hand.position.y = -0.3;
+    elbow.add(hand);
+
+    return {shoulder, elbow};
+  }
+
+  const leftArm = createArm(-1);
+  const rightArm = createArm(1);
+
+  // Legs
+  function createLeg(side){
+    const hip = new THREE.Group();
+    hip.position.set(side * 0.12, 0, 0);
+    hips.add(hip);
+
+    const upperGeo = new THREE.BoxGeometry(0.13, 0.4, 0.13);
+    const upper = new THREE.Mesh(upperGeo, pantsMat);
+    upper.position.y = -0.2;
+    upper.castShadow = true;
+    hip.add(upper);
+
+    const knee = new THREE.Group();
+    knee.position.y = -0.4;
+    hip.add(knee);
+
+    const lowerGeo = new THREE.BoxGeometry(0.11, 0.38, 0.11);
+    const lower = new THREE.Mesh(lowerGeo, pantsMat);
+    lower.position.y = -0.19;
+    lower.castShadow = true;
+    knee.add(lower);
+
+    const footGeo = new THREE.BoxGeometry(0.12, 0.08, 0.22);
+    const foot = new THREE.Mesh(footGeo, shoeMat);
+    foot.position.set(0, -0.4, 0.04);
+    foot.castShadow = true;
+    knee.add(foot);
+
+    return {hip, knee};
+  }
+
+  const leftLeg = createLeg(-1);
+  const rightLeg = createLeg(1);
+
+  group.userData.hips = hips;
+  group.userData.leftArm = leftArm;
+  group.userData.rightArm = rightArm;
+  group.userData.leftLeg = leftLeg;
+  group.userData.rightLeg = rightLeg;
+  group.userData.head = head;
+  group.userData.torso = torso;
+  group.userData.chest = chest;
+
+  group.castShadow = true;
+  return group;
+}
+
+const courier = createCourier();
+courier.position.set(0, ROOF_Y, 0);
+scene.add(courier);
+
+// ==================== ANIMATION ====================
+let animTime = 0;
+let footstepTimer = 0;
+
+function animateRun(dt, speed){
+  const parts = courier.userData;
+  const freq = speed * 0.55;
+  animTime += dt * freq;
+  const t = animTime;
+
+  const stride = Math.sin(t);
+  const bounce = Math.abs(Math.sin(t)) * 0.03;
+
+  parts.hips.position.y = 0.95 + bounce;
+  parts.hips.rotation.x = -0.08;
+
+  // Legs
+  parts.leftLeg.hip.rotation.x = stride * 0.7;
+  parts.rightLeg.hip.rotation.x = -stride * 0.7;
+  parts.leftLeg.knee.rotation.x = -Math.max(0, -stride) * 1.0 - 0.2;
+  parts.rightLeg.knee.rotation.x = -Math.max(0, stride) * 1.0 - 0.2;
+
+  // Arms opposite to legs
+  parts.leftArm.shoulder.rotation.x = -stride * 0.6;
+  parts.rightArm.shoulder.rotation.x = stride * 0.6;
+  parts.leftArm.elbow.rotation.x = -0.8 - Math.max(0, stride) * 0.3;
+  parts.rightArm.elbow.rotation.x = -0.8 - Math.max(0, -stride) * 0.3;
+
+  // Slight torso twist
+  parts.hips.rotation.y = Math.sin(t) * 0.03;
+
+  // Head slight bob
+  parts.head.rotation.x = -0.05;
+
+  // Footstep sounds
+  footstepTimer += dt * freq;
+  if(footstepTimer > Math.PI){
+    footstepTimer -= Math.PI;
+    playSound('footstep');
+  }
+}
+
+function animateIdle(){
+  const parts = courier.userData;
+  const t = performance.now() * 0.002;
+
+  parts.hips.position.y = 0.95 + Math.sin(t) * 0.01;
+  parts.hips.rotation.x = 0;
+  parts.hips.rotation.y = 0;
+
+  parts.leftLeg.hip.rotation.x = 0;
+  parts.rightLeg.hip.rotation.x = 0;
+  parts.leftLeg.knee.rotation.x = 0;
+  parts.rightLeg.knee.rotation.x = 0;
+
+  parts.leftArm.shoulder.rotation.x = 0;
+  parts.rightArm.shoulder.rotation.x = 0;
+  parts.leftArm.elbow.rotation.x = -0.3;
+  parts.rightArm.elbow.rotation.x = -0.3;
+
+  parts.head.rotation.x = 0;
+}
+
+function animateJump(jumpPhase){
+  const parts = courier.userData;
+
+  if(jumpPhase < 0.3){
+    // Takeoff
+    const p = jumpPhase / 0.3;
+    parts.hips.rotation.x = -0.15;
+    parts.leftLeg.hip.rotation.x = -0.3 * p;
+    parts.rightLeg.hip.rotation.x = 0.4 * p;
+    parts.leftLeg.knee.rotation.x = -0.6 * p;
+    parts.rightLeg.knee.rotation.x = -0.8 * p;
+    parts.leftArm.shoulder.rotation.x = -0.8 * p;
+    parts.rightArm.shoulder.rotation.x = -0.5 * p;
+    parts.leftArm.elbow.rotation.x = -0.5;
+    parts.rightArm.elbow.rotation.x = -0.5;
+  } else if(jumpPhase < 0.7){
+    // Air
+    const p = (jumpPhase - 0.3) / 0.4;
+    parts.hips.rotation.x = -0.1;
+    parts.leftLeg.hip.rotation.x = -0.3 + p * 0.1;
+    parts.rightLeg.hip.rotation.x = 0.4 - p * 0.3;
+    parts.leftLeg.knee.rotation.x = -0.6;
+    parts.rightLeg.knee.rotation.x = -0.5;
+    parts.leftArm.shoulder.rotation.x = -0.6;
+    parts.rightArm.shoulder.rotation.x = -0.3;
+  } else {
+    // Landing prep
+    const p = (jumpPhase - 0.7) / 0.3;
+    parts.hips.rotation.x = -0.05;
+    parts.leftLeg.hip.rotation.x = -0.1;
+    parts.rightLeg.hip.rotation.x = 0.1;
+    parts.leftLeg.knee.rotation.x = -0.4 * (1-p);
+    parts.rightLeg.knee.rotation.x = -0.4 * (1-p);
+    parts.leftArm.shoulder.rotation.x = -0.3 * (1-p);
+    parts.rightArm.shoulder.rotation.x = -0.1;
+  }
+}
+
+function animateSlide(slidePhase){
+  const parts = courier.userData;
+
+  parts.hips.position.y = 0.4;
+  parts.hips.rotation.x = -0.5;
+
+  parts.leftLeg.hip.rotation.x = 0.8;
+  parts.rightLeg.hip.rotation.x = -0.1;
+  parts.leftLeg.knee.rotation.x = -1.2;
+  parts.rightLeg.knee.rotation.x = -0.4;
+
+  parts.leftArm.shoulder.rotation.x = -0.3;
+  parts.rightArm.shoulder.rotation.x = 0.2;
+  parts.leftArm.elbow.rotation.x = -0.6;
+  parts.rightArm.elbow.rotation.x = -0.9;
+}
+
+function animateVault(vaultPhase){
+  const parts = courier.userData;
+
+  if(vaultPhase < 0.3){
+    // Approach and hand plant
+    const p = vaultPhase / 0.3;
+    parts.hips.rotation.x = -0.3 * p;
+    parts.leftArm.shoulder.rotation.x = -1.5 * p;
+    parts.rightArm.shoulder.rotation.x = -1.8 * p;
+    parts.leftArm.elbow.rotation.x = -0.3;
+    parts.rightArm.elbow.rotation.x = -0.2;
+    parts.leftLeg.hip.rotation.x = 0.3 * p;
+    parts.rightLeg.hip.rotation.x = 0.3 * p;
+    parts.leftLeg.knee.rotation.x = -0.5 * p;
+    parts.rightLeg.knee.rotation.x = -0.5 * p;
+    parts.hips.position.y = 0.95 + 0.3 * p;
+  } else if(vaultPhase < 0.6){
+    // Over the rail
+    const p = (vaultPhase - 0.3) / 0.3;
+    parts.hips.rotation.x = -0.3 + 0.1 * p;
+    parts.hips.position.y = 1.25 + 0.15 * Math.sin(p * Math.PI);
+    parts.leftArm.shoulder.rotation.x = -1.5 + 1.0 * p;
+    parts.rightArm.shoulder.rotation.x = -1.8 + 1.3 * p;
+    parts.leftLeg.hip.rotation.x = 0.3 + 0.4 * p;
+    parts.rightLeg.hip.rotation.x = 0.3 - 0.5 * p;
+    parts.leftLeg.knee.rotation.x = -0.5 - 0.5 * p;
+    parts.rightLeg.knee.rotation.x = -0.5 + 0.2 * p;
+  } else {
+    // Land
+    const p = (vaultPhase - 0.6) / 0.4;
+    parts.hips.position.y = 1.25 * (1-p) + 0.95 * p;
+    parts.hips.rotation.x = -0.2 * (1-p);
+    parts.leftArm.shoulder.rotation.x = -0.5 * (1-p);
+    parts.rightArm.shoulder.rotation.x = -0.5 * (1-p);
+    parts.leftArm.elbow.rotation.x = -0.5;
+    parts.rightArm.elbow.rotation.x = -0.5;
+    parts.leftLeg.hip.rotation.x = 0.2 * (1-p);
+    parts.rightLeg.hip.rotation.x = -0.2 * (1-p);
+    parts.leftLeg.knee.rotation.x = -0.6 * (1-p);
+    parts.rightLeg.knee.rotation.x = -0.3 * (1-p);
+  }
+}
+
+function animateLanding(landPhase){
+  const parts = courier.userData;
+  const compress = Math.sin(landPhase * Math.PI) * 0.15;
+  parts.hips.position.y = 0.95 - compress;
+  parts.leftLeg.knee.rotation.x = -compress * 3;
+  parts.rightLeg.knee.rotation.x = -compress * 3;
+}
+
+function animateFall(t){
+  const parts = courier.userData;
+  parts.hips.rotation.x = t * 0.5;
+  parts.leftArm.shoulder.rotation.x = -1.5;
+  parts.rightArm.shoulder.rotation.x = -1.5;
+  parts.leftArm.elbow.rotation.x = -0.3;
+  parts.rightArm.elbow.rotation.x = -0.3;
+  parts.leftLeg.hip.rotation.x = -0.3;
+  parts.rightLeg.hip.rotation.x = 0.3;
+}
+
+// ==================== CITY BUILDINGS ====================
+const buildingsGroup = new THREE.Group();
+scene.add(buildingsGroup);
+
+const windowEmitters = [];
+
+function createBuilding(x, z, w, h, d){
+  const geo = new THREE.BoxGeometry(w, h, d);
+  const mat = matBuilding.clone();
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(x, h/2 - 30, z);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+
+  // Windows
+  const winRows = Math.floor(h / 4);
+  const winCols = Math.floor(w / 3);
+  const winGeo = new THREE.PlaneGeometry(1.2, 1.5);
+
+  for(let r=0; r<winRows; r++){
+    for(let c=0; c<winCols; c++){
+      const wy = -h/2 + 3 + r*4;
+      const wx = -w/2 + 1.5 + c*3;
+
+      // Front face
+      const wMat = matWindow.clone();
+      const win = new THREE.Mesh(winGeo, wMat);
+      win.position.set(wx, wy, d/2 + 0.01);
+      mesh.add(win);
+      windowEmitters.push({mesh: win, mat: wMat, bx: x, bz: z});
+
+      // Back
+      const win2 = new THREE.Mesh(winGeo, wMat);
+      win2.position.set(wx, wy, -d/2 - 0.01);
+      win2.rotation.y = Math.PI;
+      mesh.add(win2);
+    }
+  }
+
+  // Side windows
+  const sideWinCols = Math.floor(d / 3);
+  for(let r=0; r<winRows; r++){
+    for(let c=0; c<sideWinCols; c++){
+      const wy = -h/2 + 3 + r*4;
+      const wz = -d/2 + 1.5 + c*3;
+
+      const wMat = matWindow.clone();
+      const winL = new THREE.Mesh(winGeo, wMat);
+      winL.position.set(-w/2 - 0.01, wy, wz);
+      winL.rotation.y = -Math.PI/2;
+      mesh.add(winL);
+      windowEmitters.push({mesh: winL, mat: wMat, bx: x, bz: z});
+
+      const winR = new THREE.Mesh(winGeo, wMat);
+      winR.position.set(w/2 + 0.01, wy, wz);
+      winR.rotation.y = Math.PI/2;
+      mesh.add(winR);
+      windowEmitters.push({mesh: winR, mat: wMat, bx: x, bz: z});
+    }
+  }
+
+  buildingsGroup.add(mesh);
+  return mesh;
+}
+
+// City layout
+function buildCity(){
+  const rng = (a,b) => a + Math.random()*(b-a);
+
+  for(let i=0;i<80;i++){
+    const side = (Math.random() < 0.5) ? -1 : 1;
+    const x = side * (12 + Math.random() * 60);
+    const z = -40 + Math.random() * 500;
+    const w = rng(8, 20);
+    const h = rng(25, 80);
+    const d = rng(8, 20);
+    createBuilding(x, z, w, h, d);
+  }
+
+  // Some very tall ones for drama
+  createBuilding(-35, 200, 15, 100, 15);
+  createBuilding(40, 150, 12, 90, 12);
+  createBuilding(-45, 350, 18, 110, 18);
+  createBuilding(50, 380, 14, 95, 14);
+}
+
+buildCity();
+
+// ==================== ROOF PLATFORMS & OBSTACLES ====================
+const roofGroup = new THREE.Group();
+scene.add(roofGroup);
+
+const obstacleGroup = new THREE.Group();
+scene.add(obstacleGroup);
+
+let gapInfos = [];
+let obstacleColliders = [];
+
+function buildRoofSegment(zStart, zEnd){
+  const length = zEnd - zStart;
+  const width = LANE_WIDTH * 3 + 2;
+  const geo = new THREE.BoxGeometry(width, 0.5, length);
+  const roof = new THREE.Mesh(geo, matRoof);
+  roof.position.set(0, ROOF_Y - 0.25, zStart + length/2);
+  roof.receiveShadow = true;
+  roofGroup.add(roof);
+
+  // Edge trim
+  const edgeGeo = new THREE.BoxGeometry(0.15, 0.6, length);
+  const edgeL = new THREE.Mesh(edgeGeo, matRoofEdge);
+  edgeL.position.set(-width/2, ROOF_Y, zStart + length/2);
+  roofGroup.add(edgeL);
+  const edgeR = new THREE.Mesh(edgeGeo, matRoofEdge);
+  edgeR.position.set(width/2, ROOF_Y, zStart + length/2);
+  roofGroup.add(edgeR);
+
+  // Lane markings
+  const laneMarkMat = new THREE.MeshStandardMaterial({color:0x556677, emissive:0x223344, emissiveIntensity:0.3, roughness:0.8});
+  for(let lz = zStart + 2; lz < zEnd - 2; lz += 4){
+    const markGeo = new THREE.PlaneGeometry(0.1, 2.5);
+    for(let lane = -1; lane <= 1; lane += 2){
+      const mark = new THREE.Mesh(markGeo, laneMarkMat);
+      mark.rotation.x = -Math.PI/2;
+      mark.position.set(lane * LANE_WIDTH * 0.5, ROOF_Y + 0.005, lz);
+      roofGroup.add(mark);
+    }
+  }
+
+  // Roof details - vents, pipes
+  for(let z = zStart + 5; z < zEnd - 5; z += rngI(8,15)){
+    const side = (Math.random() < 0.5) ? -1 : 1;
+    const detailX = side * (LANE_WIDTH * 1.5 + 1 + Math.random() * 1);
+
+    if(Math.random() < 0.5){
+      // Vent box
+      const vg = new THREE.BoxGeometry(0.6, 0.4, 0.6);
+      const v = new THREE.Mesh(vg, matRoofEdge);
+      v.position.set(detailX, ROOF_Y + 0.2, z);
+      roofGroup.add(v);
+    } else {
+      // Pipe
+      const pg = new THREE.CylinderGeometry(0.08, 0.08, 1.5, 6);
+      const p = new THREE.Mesh(pg, matBeam);
+      p.position.set(detailX, ROOF_Y + 0.75, z);
+      roofGroup.add(p);
+    }
+  }
+}
+
+function rngI(a,b){ return a + Math.floor(Math.random()*(b-a+1)); }
+
+function buildFixedCourse(){
+  gapInfos = [];
+  obstacleColliders = [];
+
+  // Clear
+  while(roofGroup.children.length) roofGroup.remove(roofGroup.children[0]);
+  while(obstacleGroup.children.length) obstacleGroup.remove(obstacleGroup.children[0]);
+
+  // Build continuous roof with gaps
+  const gaps = FIXED_COURSE.filter(o => o.type === 'gap');
+  let zCur = -10;
+
+  const gapEdgeMat = new THREE.MeshStandardMaterial({color:0xff4400, emissive:0xff4400, emissiveIntensity:1.0, transparent:true, opacity:0.8});
+  const gapEdgeGeo = new THREE.BoxGeometry(LANE_WIDTH * 3 + 2, 0.15, 0.3);
+  gaps.forEach(g => {
+    buildRoofSegment(zCur, g.z1);
+    gapInfos.push({z1: g.z1, z2: g.z2});
+    // Bright edge strip at gap start
+    const edgeNear = new THREE.Mesh(gapEdgeGeo, gapEdgeMat);
+    edgeNear.position.set(0, ROOF_Y + 0.05, g.z1 - 0.15);
+    obstacleGroup.add(edgeNear);
+    // Bright edge strip at gap end (landing)
+    const edgeFar = new THREE.Mesh(gapEdgeGeo, gapEdgeMat);
+    edgeFar.position.set(0, ROOF_Y + 0.05, g.z2 + 0.15);
+    obstacleGroup.add(edgeFar);
+    // Warning markers ahead of gap
+    const warnGapMat = new THREE.MeshStandardMaterial({color:0xff6600, emissive:0xff6600, emissiveIntensity:0.8, transparent:true, opacity:0.5});
+    for(let w = 1; w <= 3; w++){
+      const warnGeo = new THREE.PlaneGeometry(LANE_WIDTH * 3, 0.5);
+      const warn = new THREE.Mesh(warnGeo, warnGapMat);
+      warn.rotation.x = -Math.PI/2;
+      warn.position.set(0, ROOF_Y + 0.005, g.z1 - w * 3);
+      obstacleGroup.add(warn);
+    }
+    zCur = g.z2;
+  });
+  buildRoofSegment(zCur, FINISH_DISTANCE + 30);
+
+  // Obstacles
+  FIXED_COURSE.forEach(o => {
+    if(o.type === 'barrier'){
+      for(let i=0; i<3; i++){
+        if(i === o.openLane) continue;
+        const geo = new THREE.BoxGeometry(LANE_WIDTH * 0.8, 2.5, 0.5);
+        const mesh = new THREE.Mesh(geo, matBarrier);
+        mesh.position.set(LANES[i], ROOF_Y + 1.25, o.z);
+        mesh.castShadow = true;
+        obstacleGroup.add(mesh);
+        obstacleColliders.push({
+          type: 'barrier',
+          lane: i,
+          z: o.z,
+          zMin: o.z - 0.4,
+          zMax: o.z + 0.4,
+          height: 2.5
+        });
+
+        // Warning stripes
+        const stripeGeo = new THREE.BoxGeometry(LANE_WIDTH * 0.82, 0.08, 0.52);
+        const stripeMat = new THREE.MeshStandardMaterial({color:0xffaa00, emissive:0xffaa00, emissiveIntensity:0.5});
+        for(let s=0; s<3; s++){
+          const stripe = new THREE.Mesh(stripeGeo, stripeMat);
+          stripe.position.set(LANES[i], ROOF_Y + 0.5 + s*0.8, o.z);
+          obstacleGroup.add(stripe);
+        }
+      }
+
+      // Arrow on ground pointing to open lane
+      const arrowGeo = new THREE.PlaneGeometry(0.8, 2);
+      const arrowMat = new THREE.MeshStandardMaterial({
+        color:0x00ff88, emissive:0x00ff88, emissiveIntensity:0.6,
+        transparent:true, opacity:0.6
+      });
+      const arrow = new THREE.Mesh(arrowGeo, arrowMat);
+      arrow.rotation.x = -Math.PI/2;
+      arrow.position.set(LANES[o.openLane], ROOF_Y + 0.01, o.z - 6);
+      obstacleGroup.add(arrow);
+    }
+
+    if(o.type === 'beam'){
+      const geo = new THREE.BoxGeometry(LANE_WIDTH * 3 + 2, 0.4, 0.6);
+      const mesh = new THREE.Mesh(geo, matBeam);
+      mesh.position.set(0, ROOF_Y + 1.1, o.z);
+      mesh.castShadow = true;
+      obstacleGroup.add(mesh);
+
+      // Support posts
+      const postGeo = new THREE.CylinderGeometry(0.08, 0.08, 1.1, 6);
+      const postL = new THREE.Mesh(postGeo, matBeam);
+      postL.position.set(-LANE_WIDTH * 1.5 - 0.5, ROOF_Y + 0.55, o.z);
+      obstacleGroup.add(postL);
+      const postR = new THREE.Mesh(postGeo, matBeam);
+      postR.position.set(LANE_WIDTH * 1.5 + 0.5, ROOF_Y + 0.55, o.z);
+      obstacleGroup.add(postR);
+
+      obstacleColliders.push({
+        type: 'beam',
+        z: o.z,
+        zMin: o.z - 0.4,
+        zMax: o.z + 0.4,
+        yMin: ROOF_Y + 0.9,
+        yMax: ROOF_Y + 1.3
+      });
+
+      // Warning paint
+      const warnGeo = new THREE.PlaneGeometry(LANE_WIDTH * 3, 1.5);
+      const warnMat = new THREE.MeshStandardMaterial({
+        color:0xffff00, emissive:0xffff00, emissiveIntensity:0.3,
+        transparent:true, opacity:0.3
+      });
+      const warn = new THREE.Mesh(warnGeo, warnMat);
+      warn.rotation.x = -Math.PI/2;
+      warn.position.set(0, ROOF_Y + 0.01, o.z - 5);
+      obstacleGroup.add(warn);
+    }
+
+    if(o.type === 'rail'){
+      const geo = new THREE.BoxGeometry(LANE_WIDTH * 3 + 2, 0.08, 0.1);
+      const mesh = new THREE.Mesh(geo, matRail);
+      mesh.position.set(0, ROOF_Y + 0.9, o.z);
+      mesh.castShadow = true;
+      obstacleGroup.add(mesh);
+
+      // Rail posts
+      for(let p=-2; p<=2; p++){
+        const postGeo = new THREE.CylinderGeometry(0.04, 0.04, 0.9, 6);
+        const post = new THREE.Mesh(postGeo, matRail);
+        post.position.set(p * 2, ROOF_Y + 0.45, o.z);
+        obstacleGroup.add(post);
+      }
+
+      obstacleColliders.push({
+        type: 'rail',
+        z: o.z,
+        zMin: o.z - 0.3,
+        zMax: o.z + 0.3,
+        height: 0.9
+      });
+    }
+  });
+
+  // Beacon at finish
+  const beaconBase = new THREE.CylinderGeometry(0.8, 1.2, 2, 8);
+  const beacon = new THREE.Mesh(beaconBase, matBeacon);
+  beacon.position.set(0, ROOF_Y + 1, FINISH_DISTANCE);
+  beacon.castShadow = true;
+  obstacleGroup.add(beacon);
+
+  const beaconTop = new THREE.SphereGeometry(0.5, 12, 8);
+  const beaconOrb = new THREE.Mesh(beaconTop, matGlow.clone());
+  beaconOrb.position.set(0, ROOF_Y + 2.5, FINISH_DISTANCE);
+  obstacleGroup.add(beaconOrb);
+
+  beaconOrbRef = beaconOrb;
+}
+
+let beaconOrbRef = null;
+
+// ==================== ENDLESS MODE GENERATION ====================
+let endlessObstacles = [];
+let endlessLastZ = 0;
+let endlessRoofEnd = 0;
+
+function generateEndlessChunk(startZ){
+  const types = ['barrier_left','barrier_right','gap','beam','rail'];
+  let z = startZ;
+
+  for(let i=0; i<5; i++){
+    z += 30 + Math.random() * 20;
+    const t = types[Math.floor(Math.random() * types.length)];
+
+    if(t === 'barrier_left' || t === 'barrier_right'){
+      const openLane = t === 'barrier_left' ? 0 : 2;
+      for(let lane=0; lane<3; lane++){
+        if(lane === openLane) continue;
+        const geo = new THREE.BoxGeometry(LANE_WIDTH * 0.8, 2.5, 0.5);
+        const mesh = new THREE.Mesh(geo, matBarrier);
+        mesh.position.set(LANES[lane], ROOF_Y + 1.25, z);
+        mesh.castShadow = true;
+        obstacleGroup.add(mesh);
+        endlessObstacles.push({mesh, collider:{
+          type:'barrier', lane, z, zMin:z-0.4, zMax:z+0.4, height:2.5
+        }});
+        obstacleColliders.push(endlessObstacles[endlessObstacles.length-1].collider);
+      }
+    } else if(t === 'gap'){
+      const gapLen = 3 + Math.random() * 2;
+      gapInfos.push({z1:z, z2:z+gapLen});
+      z += gapLen;
+    } else if(t === 'beam'){
+      const geo = new THREE.BoxGeometry(LANE_WIDTH * 3 + 2, 0.4, 0.6);
+      const mesh = new THREE.Mesh(geo, matBeam);
+      mesh.position.set(0, ROOF_Y + 1.1, z);
+      obstacleGroup.add(mesh);
+      endlessObstacles.push({mesh, collider:{
+        type:'beam', z, zMin:z-0.4, zMax:z+0.4, yMin:ROOF_Y+0.9, yMax:ROOF_Y+1.3
+      }});
+      obstacleColliders.push(endlessObstacles[endlessObstacles.length-1].collider);
+    } else if(t === 'rail'){
+      const geo = new THREE.BoxGeometry(LANE_WIDTH * 3 + 2, 0.08, 0.1);
+      const mesh = new THREE.Mesh(geo, matRail);
+      mesh.position.set(0, ROOF_Y + 0.9, z);
+      obstacleGroup.add(mesh);
+      endlessObstacles.push({mesh, collider:{
+        type:'rail', z, zMin:z-0.3, zMax:z+0.3, height:0.9
+      }});
+      obstacleColliders.push(endlessObstacles[endlessObstacles.length-1].collider);
+    }
+  }
+
+  endlessLastZ = z + 30;
+
+  // Extend roof
+  if(endlessRoofEnd < endlessLastZ + 50){
+    // Build roof segments between gaps
+    let curZ = endlessRoofEnd;
+    const newGaps = gapInfos.filter(g => g.z1 >= endlessRoofEnd - 5);
+    newGaps.sort((a,b) => a.z1 - b.z1);
+
+    newGaps.forEach(g => {
+      if(curZ < g.z1){
+        buildRoofSegment(curZ, g.z1);
+        curZ = g.z2;
+      }
+    });
+
+    if(curZ < endlessLastZ + 50){
+      buildRoofSegment(curZ, endlessLastZ + 50);
+      curZ = endlessLastZ + 50;
+    }
+    endlessRoofEnd = curZ;
+  }
+}
+
+// ==================== PARTICLES ====================
+const particleCount = 200;
+const particleGeo = new THREE.BufferGeometry();
+const particlePositions = new Float32Array(particleCount * 3);
+const particleSizes = new Float32Array(particleCount);
+
+for(let i=0; i<particleCount; i++){
+  particlePositions[i*3] = (Math.random()-0.5) * 40;
+  particlePositions[i*3+1] = Math.random() * 15;
+  particlePositions[i*3+2] = Math.random() * 60 - 10;
+  particleSizes[i] = Math.random() * 2 + 0.5;
+}
+particleGeo.setAttribute('position', new THREE.BufferAttribute(particlePositions, 3));
+particleGeo.setAttribute('size', new THREE.BufferAttribute(particleSizes, 1));
+
+const particleMat = new THREE.PointsMaterial({
+  color: 0x888899,
+  size: 0.08,
+  transparent: true,
+  opacity: 0.4,
+  sizeAttenuation: true
+});
+const particles = new THREE.Points(particleGeo, particleMat);
+scene.add(particles);
+
+// ==================== SKYBOX / STARS ====================
+const starCount = 500;
+const starGeo = new THREE.BufferGeometry();
+const starPos = new Float32Array(starCount * 3);
+for(let i=0; i<starCount; i++){
+  const theta = Math.random() * Math.PI * 2;
+  const phi = Math.random() * Math.PI * 0.5;
+  const r = 300 + Math.random() * 200;
+  starPos[i*3] = r * Math.sin(phi) * Math.cos(theta);
+  starPos[i*3+1] = r * Math.cos(phi) + 20;
+  starPos[i*3+2] = r * Math.sin(phi) * Math.sin(theta);
+}
+starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+const starMat = new THREE.PointsMaterial({color:0xffffff, size:1.5, transparent:true, opacity:0.6, sizeAttenuation:true});
+const stars = new THREE.Points(starGeo, starMat);
+scene.add(stars);
+
+// Dusk gradient on horizon
+const skyGeo = new THREE.PlaneGeometry(800, 200);
+const skyMat = new THREE.ShaderMaterial({
+  transparent: true,
+  side: THREE.DoubleSide,
+  uniforms: {
+    topColor: {value: new THREE.Color(0x0a0a1a)},
+    bottomColor: {value: new THREE.Color(0xff4422)},
+  },
+  vertexShader: `varying vec2 vUv; void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+  fragmentShader: `uniform vec3 topColor;uniform vec3 bottomColor;varying vec2 vUv;void main(){float f=pow(vUv.y,2.0);gl_FragColor=vec4(mix(bottomColor,topColor,f),0.3*(1.0-vUv.y));}`
+});
+const sky = new THREE.Mesh(skyGeo, skyMat);
+sky.position.set(0, 20, 400);
+scene.add(sky);
+
+// ==================== VICTORY LIGHT WAVE ====================
+let victoryWaveActive = false;
+let victoryWaveRadius = 0;
+let victoryWaveMaxRadius = 300;
+let victoryStartTime = 0;
+let victoryTimeRecorded = 0;
+let victorySequenceDone = false;
+
+const waveLightObj = new THREE.PointLight(0x00bbff, 0, 100);
+waveLightObj.position.set(0, 10, FINISH_DISTANCE);
+scene.add(waveLightObj);
+
+function updateVictoryWave(dt){
+  if(!victoryWaveActive) return;
+
+  const elapsed = (performance.now() - victoryStartTime) / 1000;
+  victoryWaveRadius = elapsed * 60;
+
+  // Beacon glow
+  if(beaconOrbRef){
+    const pulse = 1 + Math.sin(elapsed * 5) * 0.3;
+    beaconOrbRef.material.emissiveIntensity = 2 + elapsed * 1.5;
+    beaconOrbRef.scale.setScalar(1 + elapsed * 0.3);
+  }
+
+  // Wave light
+  waveLightObj.intensity = Math.min(elapsed * 2, 5);
+  waveLightObj.distance = victoryWaveRadius * 1.5;
+
+  // Light up windows within wave radius
+  const beaconZ = FINISH_DISTANCE;
+  windowEmitters.forEach(w => {
+    const dx = w.bx;
+    const dz = w.bz - beaconZ;
+    const dist = Math.sqrt(dx*dx + dz*dz);
+
+    if(dist < victoryWaveRadius){
+      const intensity = Math.min((victoryWaveRadius - dist) / 20, 1);
+      const flicker = 0.8 + Math.random() * 0.2;
+      w.mat.emissive.setHex(0xffcc66);
+      w.mat.emissiveIntensity = intensity * flicker * 0.8;
+    }
+  });
+
+  // Increase ambient after wave
+  if(elapsed > 1){
+    ambientLight.intensity = Math.min(0.6 + (elapsed - 1) * 0.2, 1.2);
+    scene.fog.density = Math.max(0.003 - elapsed * 0.0005, 0.001);
+  }
+
+  if(elapsed > 5 && !victorySequenceDone){
+    victorySequenceDone = true;
+    showResult();
+  }
+}
+
+// ==================== GAME STATE ====================
+let state = 'ready'; // ready, running, jumping, sliding, vaulting, falling, hit, victory, victoryWave, result, endless
+let currentLane = 1;
+let targetLane = 1;
+let playerZ = 0;
+let playerY = ROOF_Y;
+let velocityY = 0;
+let slideTimer = 0;
+let vaultTimer = 0;
+let vaultDuration = 0.4;
+let runSpeed = RUN_SPEED;
+let startTime = 0;
+let elapsedTime = 0;
+let landingTimer = 0;
+let fallTimer = 0;
+let isEndless = false;
+let endlessBest = 0;
+let jumpStartZ = 0;
+let jumpPhaseTimer = 0;
+
+const keys = {};
+
+// UI elements
+const distEl = document.getElementById('distance');
+const speedEl = document.getElementById('speed-display');
+const bestEl = document.getElementById('best-display');
+const modeEl = document.getElementById('mode-display');
+const hudEl = document.getElementById('hud');
+const controlsEl = document.getElementById('controls-hint');
+const startScreen = document.getElementById('start-screen');
+const resultScreen = document.getElementById('result-screen');
+const failScreen = document.getElementById('fail-screen');
+
+// ==================== INPUT ====================
+document.addEventListener('keydown', e => {
+  if(e.repeat) return;
+  keys[e.code] = true;
+
+  if(e.code === 'KeyR'){
+    resetToReady();
+    return;
+  }
+
+  if(state === 'ready' && e.code === 'Space'){
+    e.preventDefault();
+    startRun();
+    return;
+  }
+
+  if(state === 'result'){
+    if(e.code === 'Space'){
+      e.preventDefault();
+      resetToReady();
+      setTimeout(startRun, 100);
+      return;
+    }
+    if(e.code === 'KeyE'){
+      startEndless();
+      return;
+    }
+  }
+
+  if(state === 'hit' || state === 'falling'){
+    if(e.code === 'Space'){
+      e.preventDefault();
+      resetToReady();
+      setTimeout(startRun, 100);
+      return;
+    }
+  }
+
+  if(state === 'running' || state === 'jumping' || state === 'sliding' || state === 'vaulting'){
+    if(e.code === 'KeyA' || e.code === 'ArrowLeft'){
+      targetLane = Math.max(0, targetLane - 1);
+    }
+    if(e.code === 'KeyD' || e.code === 'ArrowRight'){
+      targetLane = Math.min(2, targetLane + 1);
+    }
+
+    if(e.code === 'Space' && state === 'running'){
+      e.preventDefault();
+      // Check if near rail for vault
+      const nearRail = obstacleColliders.find(c => c.type === 'rail' && Math.abs(playerZ - c.z) < 3);
+      if(nearRail){
+        startVault();
+      } else {
+        startJump();
+      }
+    }
+
+    if((e.code === 'KeyS' || e.code === 'ArrowDown') && state === 'running'){
+      startSlide();
+    }
+  }
+});
+
+document.addEventListener('keyup', e => {
+  keys[e.code] = false;
+});
+
+// ==================== GAME ACTIONS ====================
+function startRun(){
+  ensureAudio();
+  state = 'running';
+  startTime = performance.now();
+  hudEl.classList.add('show');
+  startScreen.style.display = 'none';
+  resultScreen.style.display = 'none';
+  failScreen.style.display = 'none';
+  controlsEl.style.opacity = '0.3';
+
+  if(!isEndless){
+    modeEl.textContent = '';
+    speedEl.textContent = '';
+    bestEl.textContent = '';
+  } else {
+    modeEl.textContent = 'ENDLESS NIGHT';
+    speedEl.textContent = '';
+  }
+}
+
+function startJump(){
+  state = 'jumping';
+  velocityY = JUMP_VY;
+  jumpStartZ = playerZ;
+  jumpPhaseTimer = 0;
+  playSound('jump');
+}
+
+function startSlide(){
+  state = 'sliding';
+  slideTimer = SLIDE_DURATION;
+  playSound('slide');
+}
+
+function startVault(){
+  state = 'vaulting';
+  vaultTimer = 0;
+  playSound('vault');
+}
+
+function triggerFall(){
+  state = 'falling';
+  fallTimer = 0;
+  velocityY = 2;
+  playSound('fall');
+}
+
+function triggerHit(reason){
+  state = 'hit';
+  playSound('hit');
+  setTimeout(() => {
+    showFail(reason);
+  }, 800);
+}
+
+function triggerVictory(){
+  victoryTimeRecorded = (performance.now() - startTime) / 1000;
+  state = 'victoryWave';
+  victoryWaveActive = true;
+  victoryWaveRadius = 0;
+  victoryStartTime = performance.now();
+  victorySequenceDone = false;
+  playSound('victory');
+  setTimeout(() => playSound('beacon'), 500);
+}
+
+function showResult(){
+  state = 'result';
+  resultScreen.style.display = 'flex';
+  resultScreen.classList.add('fade-in');
+  document.getElementById('result-time').textContent = victoryTimeRecorded.toFixed(1) + 's';
+  hudEl.classList.remove('show');
+}
+
+function showFail(reason){
+  failScreen.style.display = 'flex';
+  failScreen.classList.add('fade-in');
+  document.getElementById('fail-reason').textContent = reason || 'Signal lost.';
+}
+
+function resetToReady(){
+  state = 'ready';
+  currentLane = 1;
+  targetLane = 1;
+  playerZ = 0;
+  playerY = ROOF_Y;
+  velocityY = 0;
+  slideTimer = 0;
+  vaultTimer = 0;
+  runSpeed = RUN_SPEED;
+  elapsedTime = 0;
+  landingTimer = 0;
+  fallTimer = 0;
+  animTime = 0;
+  footstepTimer = 0;
+  isEndless = false;
+  victoryWaveActive = false;
+  victoryWaveRadius = 0;
+  victorySequenceDone = false;
+
+  // Reset lights
+  ambientLight.intensity = 0.6;
+  scene.fog.density = 0.003;
+  waveLightObj.intensity = 0;
+
+  // Reset windows
+  windowEmitters.forEach(w => {
+    w.mat.emissive.setHex(0x000000);
+    w.mat.emissiveIntensity = 0;
+  });
+
+  if(beaconOrbRef){
+    beaconOrbRef.material.emissiveIntensity = 2;
+    beaconOrbRef.scale.setScalar(1);
+  }
+
+  // Clear endless obstacles
+  endlessObstacles.forEach(o => {
+    obstacleGroup.remove(o.mesh);
+  });
+  endlessObstacles = [];
+
+  // Rebuild fixed course
+  buildFixedCourse();
+
+  courier.position.set(LANES[1], ROOF_Y, 0);
+  courier.rotation.set(0, 0, 0);
+
+  startScreen.style.display = 'flex';
+  resultScreen.style.display = 'none';
+  failScreen.style.display = 'none';
+  hudEl.classList.remove('show');
+  controlsEl.style.opacity = '1';
+
+  distEl.textContent = '0 m';
+}
+
+function startEndless(){
+  resetToReady();
+  isEndless = true;
+  endlessLastZ = FINISH_DISTANCE + 30;
+  endlessRoofEnd = FINISH_DISTANCE + 30;
+
+  // Remove beacon
+  // Keep fixed course but remove finish beacon visual
+
+  modeEl.textContent = 'ENDLESS NIGHT';
+  if(endlessBest > 0){
+    bestEl.textContent = 'BEST: ' + Math.floor(endlessBest) + ' m';
+  }
+
+  startScreen.style.display = 'none';
+  resultScreen.style.display = 'none';
+
+  setTimeout(() => startRun(), 100);
+}
+
+// ==================== COLLISION ====================
+function checkCollisions(){
+  const pz = playerZ;
+  const px = LANES[currentLane];
+  const py = playerY;
+  const playerTop = py + PLAYER_HEIGHT;
+  const playerEffectiveHeight = state === 'sliding' ? 0.6 : PLAYER_HEIGHT;
+  const playerEffectiveTop = py + playerEffectiveHeight;
+
+  // Gap check - only when grounded
+  if(state === 'running' || state === 'sliding'){
+    for(const gap of gapInfos){
+      if(pz > gap.z1 + 0.3 && pz < gap.z2 - 0.3){
+        triggerFall();
+        return;
+      }
+    }
+  }
+
+  // Obstacle check
+  for(const ob of obstacleColliders){
+    if(pz < ob.zMin || pz > ob.zMax) continue;
+
+    if(ob.type === 'barrier'){
+      if(currentLane === ob.lane){
+        // Player hit barrier
+        if(state !== 'falling'){
+          triggerHit('Blocked by barrier.');
+          return;
+        }
+      }
+    }
+
+    if(ob.type === 'beam'){
+      // Beam is at ~1.1m height. Must slide under.
+      if(playerEffectiveTop > ob.yMin && py < ob.yMax){
+        if(state !== 'sliding'){
+          triggerHit('Hit the beam. Try sliding.');
+          return;
+        }
+      }
+    }
+
+    if(ob.type === 'rail'){
+      // Rail at 0.9m. Must vault (jump) over.
+      if(state === 'running' || state === 'sliding'){
+        if(py < ob.height){
+          triggerHit('Hit the rail. Press jump to vault.');
+          return;
+        }
+      }
+    }
+  }
+
+  // Finish check (fixed mode only)
+  if(!isEndless && pz >= FINISH_DISTANCE && state !== 'victoryWave' && state !== 'victory' && state !== 'result'){
+    triggerVictory();
+  }
+}
+
+// ==================== CAMERA ====================
+const camOffset = new THREE.Vector3(0.5, 2.8, -5);
+const camLookOffset = new THREE.Vector3(0, 1.2, 10);
+let camPos = new THREE.Vector3();
+let camTarget = new THREE.Vector3();
+
+function updateCamera(dt){
+  const px = courier.position.x;
+  const py = courier.position.y;
+  const pz = courier.position.z;
+
+  const targetPos = new THREE.Vector3(
+    px * 0.3,
+    py + camOffset.y,
+    pz + camOffset.z
+  );
+
+  const targetLook = new THREE.Vector3(
+    px * 0.5,
+    py + camLookOffset.y,
+    pz + camLookOffset.z
+  );
+
+  const lerpFactor = 1 - Math.pow(0.005, dt);
+  camPos.lerp(targetPos, lerpFactor);
+  camTarget.lerp(targetLook, lerpFactor);
+
+  camera.position.copy(camPos);
+  camera.lookAt(camTarget);
+}
+
+// ==================== MAIN LOOP ====================
+let lastTime = performance.now();
+
+function update(){
+  requestAnimationFrame(update);
+
+  const now = performance.now();
+  let dt = (now - lastTime) / 1000;
+  lastTime = now;
+  dt = Math.min(dt, 0.05);
+
+  // Update particles relative to player
+  const pArr = particles.geometry.attributes.position.array;
+  for(let i=0; i<particleCount; i++){
+    pArr[i*3+1] -= dt * 0.5;
+    if(pArr[i*3+1] < -2){
+      pArr[i*3+1] = 15;
+      pArr[i*3] = courier.position.x + (Math.random()-0.5) * 40;
+      pArr[i*3+2] = courier.position.z + Math.random() * 60 - 10;
+    }
+  }
+  particles.geometry.attributes.position.needsUpdate = true;
+  particles.position.z = courier.position.z * 0.3;
+
+  // Stars follow camera
+  stars.position.z = camera.position.z;
+
+  // Sky follows
+  sky.position.z = camera.position.z + 400;
+
+  // Move shadow camera with player
+  moonLight.position.x = courier.position.x - 50;
+  moonLight.position.z = courier.position.z - 30;
+  moonLight.target.position.copy(courier.position);
+  moonLight.target.updateMatrixWorld();
+
+  // Player light follows
+  playerLight.position.set(courier.position.x, courier.position.y + 3, courier.position.z + 2);
+
+  // State machine
+  if(state === 'ready'){
+    animateIdle();
+    courier.position.set(LANES[1], ROOF_Y, 0);
+  }
+
+  if(state === 'running'){
+    playerZ += runSpeed * dt;
+
+    // Lane movement
+    const targetX = LANES[targetLane];
+    const dx = targetX - courier.position.x;
+    const laneSpeed = 15;
+    if(Math.abs(dx) > 0.05){
+      courier.position.x += Math.sign(dx) * Math.min(laneSpeed * dt, Math.abs(dx));
+    } else {
+      courier.position.x = targetX;
+      currentLane = targetLane;
+    }
+
+    courier.position.z = playerZ;
+    courier.position.y = ROOF_Y;
+    playerY = ROOF_Y;
+
+    if(landingTimer > 0){
+      landingTimer -= dt;
+      animateLanding(1 - landingTimer / 0.2);
+    } else {
+      animateRun(dt, runSpeed);
+    }
+
+    checkCollisions();
+
+    // Endless mode speed increase
+    if(isEndless){
+      runSpeed = RUN_SPEED + (playerZ / 500) * 2;
+      speedEl.textContent = runSpeed.toFixed(1) + ' m/s';
+    }
+
+    // Endless generation
+    if(isEndless && playerZ > endlessLastZ - 100){
+      generateEndlessChunk(endlessLastZ);
+    }
+  }
+
+  if(state === 'jumping'){
+    playerZ += runSpeed * dt;
+    velocityY += GRAVITY * dt;
+    playerY += velocityY * dt;
+
+    const totalJumpTime = 2 * JUMP_VY / (-GRAVITY);
+    jumpPhaseTimer += dt;
+    const jumpPhase = Math.min(jumpPhaseTimer / totalJumpTime, 1);
+
+    // Lane movement in air
+    const targetX = LANES[targetLane];
+    const dx = targetX - courier.position.x;
+    const laneSpeed = 12;
+    if(Math.abs(dx) > 0.05){
+      courier.position.x += Math.sign(dx) * Math.min(laneSpeed * dt, Math.abs(dx));
+    } else {
+      courier.position.x = targetX;
+      currentLane = targetLane;
+    }
+
+    courier.position.z = playerZ;
+    courier.position.y = playerY;
+
+    animateJump(jumpPhase);
+
+    // Landing
+    if(playerY <= ROOF_Y && velocityY < 0){
+      // Check if over gap
+      let overGap = false;
+      for(const gap of gapInfos){
+        if(playerZ > gap.z1 + 0.3 && playerZ < gap.z2 - 0.3){
+          overGap = true;
+          break;
+        }
+      }
+
+      if(overGap){
+        triggerFall();
+      } else {
+        playerY = ROOF_Y;
+        courier.position.y = ROOF_Y;
+        velocityY = 0;
+        state = 'running';
+        landingTimer = 0.2;
+        playSound('land');
+      }
+    }
+
+    // Check obstacles mid-air
+    checkCollisions();
+
+    if(isEndless && playerZ > endlessLastZ - 100){
+      generateEndlessChunk(endlessLastZ);
+    }
+  }
+
+  if(state === 'sliding'){
+    playerZ += runSpeed * dt;
+    slideTimer -= dt;
+
+    const targetX = LANES[targetLane];
+    const dx = targetX - courier.position.x;
+    const laneSpeed = 12;
+    if(Math.abs(dx) > 0.05){
+      courier.position.x += Math.sign(dx) * Math.min(laneSpeed * dt, Math.abs(dx));
+    } else {
+      courier.position.x = targetX;
+      currentLane = targetLane;
+    }
+
+    courier.position.z = playerZ;
+    courier.position.y = ROOF_Y;
+    playerY = ROOF_Y;
+
+    animateSlide(1 - slideTimer / SLIDE_DURATION);
+
+    if(slideTimer <= 0){
+      state = 'running';
+    }
+
+    checkCollisions();
+
+    if(isEndless && playerZ > endlessLastZ - 100){
+      generateEndlessChunk(endlessLastZ);
+    }
+  }
+
+  if(state === 'vaulting'){
+    playerZ += runSpeed * dt;
+    vaultTimer += dt;
+    const vaultPhase = Math.min(vaultTimer / vaultDuration, 1);
+
+    // Vault arc
+    const vaultHeight = Math.sin(vaultPhase * Math.PI) * 1.0;
+    playerY = ROOF_Y + vaultHeight;
+
+    const targetX = LANES[targetLane];
+    const dx = targetX - courier.position.x;
+    if(Math.abs(dx) > 0.05){
+      courier.position.x += Math.sign(dx) * Math.min(12 * dt, Math.abs(dx));
+    } else {
+      courier.position.x = targetX;
+      currentLane = targetLane;
+    }
+
+    courier.position.z = playerZ;
+    courier.position.y = playerY;
+
+    animateVault(vaultPhase);
+
+    if(vaultPhase >= 1){
+      playerY = ROOF_Y;
+      courier.position.y = ROOF_Y;
+      state = 'running';
+      landingTimer = 0.15;
+      playSound('land');
+    }
+
+    // Check non-rail collisions
+    if(!isEndless && playerZ >= FINISH_DISTANCE){
+      triggerVictory();
+    }
+
+    if(isEndless && playerZ > endlessLastZ - 100){
+      generateEndlessChunk(endlessLastZ);
+    }
+  }
+
+  if(state === 'falling'){
+    fallTimer += dt;
+    velocityY += GRAVITY * dt;
+    playerY += velocityY * dt;
+    playerZ += runSpeed * dt * 0.5;
+
+    courier.position.y = playerY;
+    courier.position.z = playerZ;
+
+    animateFall(fallTimer);
+
+    if(playerY < -30){
+      if(isEndless){
+        endlessBest = Math.max(endlessBest, playerZ);
+        showFail('Fell. Distance: ' + Math.floor(playerZ) + ' m');
+        state = 'hit';
+      } else {
+        showFail('You fell into the gap.');
+        state = 'hit';
+      }
+    }
+  }
+
+  if(state === 'hit'){
+    // Just hold position
+  }
+
+  if(state === 'victoryWave'){
+    updateVictoryWave(dt);
+    animateIdle();
+    // Power cell glow
+    if(courier.userData.cell){
+      courier.userData.cell.material.emissiveIntensity = 2 + Math.sin(now * 0.005) * 1;
+    }
+  }
+
+  // HUD
+  if(state === 'running' || state === 'jumping' || state === 'sliding' || state === 'vaulting'){
+    distEl.textContent = Math.floor(playerZ) + ' m';
+    if(isEndless && endlessBest > 0){
+      bestEl.textContent = 'BEST: ' + Math.floor(endlessBest) + ' m';
+    }
+  }
+
+  // Power cell glow
+  if(courier.userData.cell && state !== 'victoryWave'){
+    courier.userData.cell.material.emissiveIntensity = 1 + Math.sin(now * 0.003) * 0.5;
+  }
+
+  // Beacon pulse (before victory)
+  if(beaconOrbRef && !victoryWaveActive){
+    beaconOrbRef.material.emissiveIntensity = 2 + Math.sin(now * 0.004) * 0.5;
+  }
+
+  updateCamera(dt);
+  renderer.render(scene, camera);
+}
+
+// Expose for testing
+// ==================== INIT ====================
+buildFixedCourse();
+camPos.set(0.5, 2.8, -5);
+camTarget.set(0, 1.2, 10);
+camera.position.copy(camPos);
+camera.lookAt(camTarget);
+
+update();
+
+})();
+</script>
+</body>
+</html>
